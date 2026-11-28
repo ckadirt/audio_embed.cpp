@@ -19,6 +19,24 @@ def neighbors(vectors, index):
                       key=lambda i: -dot(vectors[index], vectors[i]))[:5])
 
 
+def check_vectors(cases, actual, accelerated):
+    native = [case["native"] for case in cases]
+    torch = [case["pytorch"] for case in cases]
+    max_delta = max(abs(x - y) for a, b in zip(actual, native, strict=True)
+                    for x, y in zip(a, b, strict=True))
+    min_cosine = min(dot(a, b) for a, b in zip(actual, torch, strict=True))
+    overlap = sum(len(neighbors(actual, i) & neighbors(native, i)) for i in range(len(actual)))
+    assert max_delta <= 2e-5, max_delta
+    assert min_cosine >= .99, min_cosine
+    assert overlap == 5 * len(actual), overlap
+    fast_cosine = min(dot(a, b) for a, b in zip(accelerated, native, strict=True))
+    assert fast_cosine >= .999, fast_cosine
+    print(f"Experimental path min cosine against stock {fast_cosine:.6f}")
+    print(f"{len(actual)} fixtures, native max error {max_delta:.3g}, PyTorch min cosine {min_cosine:.6f}, "
+          f"native top-five overlap {overlap}/{5 * len(actual)}")
+
+
+
 def main():
     exe, model = (Path(arg).resolve() for arg in sys.argv[1:])
     manifest = json.loads(Path(__file__).with_name("golden.json").read_text())
@@ -43,21 +61,7 @@ def main():
         failed = subprocess.run([exe, "embed", bad, clip], capture_output=True)
         assert failed.returncode == 1 and b"GGUF" in failed.stderr
 
-    native = [case["native"] for case in cases]
-    torch = [case["pytorch"] for case in cases]
-    max_delta = max(abs(x - y) for a, b in zip(actual, native, strict=True)
-                    for x, y in zip(a, b, strict=True))
-    min_cosine = min(dot(a, b) for a, b in zip(actual, torch, strict=True))
-    overlap = sum(len(neighbors(actual, i) & neighbors(native, i)) for i in range(len(actual)))
-    assert max_delta <= 2e-5, max_delta
-    assert min_cosine >= .99, min_cosine
-    assert overlap == 5 * len(actual), overlap
-    fast_cosine = min(dot(a, b) for a, b in zip(accelerated, native, strict=True))
-    assert fast_cosine >= .999, fast_cosine
-    print(f"Experimental path min cosine against stock {fast_cosine:.6f}")
-    print(f"{len(actual)} fixtures, native max error {max_delta:.3g}, PyTorch min cosine {min_cosine:.6f}, "
-          f"native top-five overlap {overlap}/{5 * len(actual)}")
-
+    check_vectors(cases, actual, accelerated)
 
 if __name__ == "__main__":
     main()

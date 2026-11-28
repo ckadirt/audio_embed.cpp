@@ -63,6 +63,9 @@ adb push build-android/aembed build-android/libaudio_embed.so weights/clap2-xxs.
 adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-xxs.gguf example.flac 12 4 6'
 ```
 
+Run the generated-fixture parity suite on a connected device with
+`python3 tests/android_smoke.py build-android weights/clap2-xxs.gguf`.
+
 For benchmarking a handset that reports FP16 and dot-product support, the
 device-specific build can use `-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod`.
 
