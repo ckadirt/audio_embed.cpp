@@ -30,6 +30,7 @@ struct ae_context {
     std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> arena{
         ggml_gallocr_new(ggml_backend_cpu_buffer_type()), ggml_gallocr_free};
     std::unique_ptr<ae::Graph> graph;
+    ae::FrontendScratch scratch;
     int rows = 0;
     const uint32_t flags;
     ae_timing timing{};
@@ -111,7 +112,8 @@ ae_status ae_encode_pcm(ae_context *context, const float *pcm, size_t samples,
             input = resampled;
         }
         const auto frontend_started = Clock::now();
-        const auto patches = context->model->preprocess(input, context->flags & AE_REFERENCE_FRONTEND);
+        const auto &patches = context->model->preprocess(input, context->scratch,
+                                                         context->flags & AE_REFERENCE_FRONTEND);
         const auto setup_started = Clock::now();
         if (!context->graph || context->rows != patches.rows) {
             context->graph.reset();

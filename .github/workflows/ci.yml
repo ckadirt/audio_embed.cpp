@@ -26,6 +26,7 @@ jobs:
           model_url=$(python -c 'import json; print(json.load(open("tests/golden.json"))["gguf_url"])')
           curl -fLsS --retry 3 "$model_url" -o "$RUNNER_TEMP/clap2-xxs.gguf"
           build/ae_api_test "$RUNNER_TEMP/clap2-xxs.gguf"
+          build/ae_tower_test "$RUNNER_TEMP/clap2-xxs.gguf" tests/golden.json
           python tests/verify.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
           python tests/check_index.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
   android:

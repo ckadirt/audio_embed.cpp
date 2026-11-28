@@ -17,7 +17,7 @@ public:
     static constexpr unsigned sample_rate = 32000;
     static constexpr size_t dimension = 224;
     const std::string revision;
-    Patches preprocess(std::span<const float> pcm, bool reference) const;
+    const Patches &preprocess(std::span<const float> pcm, FrontendScratch &scratch, bool reference) const;
     std::unique_ptr<Graph> build(const Patches &patches, bool flash, bool fp16_matmul) const;
 
 private:

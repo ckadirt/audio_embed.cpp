@@ -49,6 +49,20 @@ def main():
                           "native": native, "pytorch": [round(float(value), 9) for value in vector]})
 
     manifest["cases"] = cases
+    tower = []
+    with torch.inference_mode():
+        for time in (1, 13, 63):
+            count = time * 8
+            values = torch.tensor([(i * 13 + j * 17) % 257 - 128
+                                   for i in range(count) for j in range(256)], dtype=torch.float32) / 7
+            inputs = {
+                "patches": values.reshape(1, count, 256),
+                "patch_coord": torch.tensor([(f, t) for f in range(8) for t in range(time)])[None],
+                "patch_valid": torch.ones(1, count, dtype=torch.bool),
+            }
+            vector = model.encode_audio(inputs, normalize=True)[0]
+            tower.append({"time": time, "pytorch": [round(float(value), 9) for value in vector]})
+    manifest["tower"] = tower
     output.write_text(json.dumps(manifest, indent=2) + "\n")
 
 

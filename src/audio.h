@@ -10,8 +10,15 @@ std::vector<float> resample(std::span<const float> pcm, unsigned from, unsigned 
 
 struct Patches {
     std::vector<float> values;
-    int rows;
-    int columns;
-    int time;
+    int rows = 0;
+    int columns = 0;
+    int time = 0;
+};
+
+struct FrontendScratch {
+    std::vector<float> padded_pcm;
+    std::vector<float> mel;
+    std::vector<std::complex<double>> spectrum;
+    Patches patches;
 };
 }

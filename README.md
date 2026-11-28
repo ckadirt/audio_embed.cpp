@@ -26,6 +26,7 @@ curl -fLsS "$model_url" -o weights/clap2-xxs.gguf
 build/aembed embed weights/clap2-xxs.gguf example.flac
 build/aembed bench weights/clap2-xxs.gguf example.flac 12 4
 build/ae_api_test weights/clap2-xxs.gguf
+build/ae_tower_test weights/clap2-xxs.gguf tests/golden.json
 python3 tests/verify.py build/aembed weights/clap2-xxs.gguf
 python3 tests/check_index.py build/aembed weights/clap2-xxs.gguf
 ```

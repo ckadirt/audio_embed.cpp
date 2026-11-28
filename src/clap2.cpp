@@ -162,8 +162,8 @@ void Clap2::build_frontend(float fmin, float fmax) {
     }
 }
 
-Patches Clap2::preprocess(std::span<const float> pcm, bool reference) const {
-    std::vector<float> padded;
+const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &scratch, bool reference) const {
+    auto &padded = scratch.padded_pcm;
     if (pcm.size() < nfft) {
         padded.assign(pcm.begin(), pcm.end());
         padded.resize(nfft, 0.f);
@@ -171,10 +171,12 @@ Patches Clap2::preprocess(std::span<const float> pcm, bool reference) const {
     }
     const int samples = static_cast<int>(pcm.size()), frames = samples / hop + 1;
     constexpr int freqs = nfft / 2 + 1;
-    std::vector<float> mel(static_cast<size_t>(frames) * bins);
+    auto &mel = scratch.mel;
+    mel.resize(static_cast<size_t>(frames) * bins);
     std::array<float, freqs> power;
 
-    std::vector<std::complex<double>> spectrum(nfft);
+    auto &spectrum = scratch.spectrum;
+    spectrum.resize(nfft);
     for (int t = 0; t < frames; ++t) {
         for (int i = 0; i < nfft; ++i) {
             int index = t * hop + i - nfft / 2;
@@ -203,7 +205,11 @@ Patches Clap2::preprocess(std::span<const float> pcm, bool reference) const {
 
     const int time = (frames + patch - 1) / patch;
     const int rows = time * (bins / patch), columns = patch * patch;
-    Patches result{std::vector<float>(static_cast<size_t>(rows) * columns), rows, columns, time};
+    auto &result = scratch.patches;
+    result.rows = rows;
+    result.columns = columns;
+    result.time = time;
+    result.values.resize(static_cast<size_t>(rows) * columns);
     // The exporter pads the final patch with the clip's minimum mel value.
     const float floor = *std::min_element(mel.begin(), mel.end());
     for (int f = 0; f < bins / patch; ++f)
