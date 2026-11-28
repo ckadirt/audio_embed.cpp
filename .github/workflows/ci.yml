@@ -10,7 +10,7 @@ jobs:
   desktop:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
       - run: cmake --build build --parallel 3
       - run: ctest --test-dir build --output-on-failure
       - run: |
@@ -29,17 +29,70 @@ jobs:
           build/ae_tower_test "$RUNNER_TEMP/clap2-xxs.gguf" tests/golden.json
           python tests/verify.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
           python tests/check_index.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
+      - name: Package desktop binaries
+        id: package
+        run: |
+          platform=$(printf '%s-%s' "$RUNNER_OS" "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')
+          name="audio_embed-$platform"
+          cmake --install build --prefix package
+          package/bin/aembed --help
+          cp LICENSE NOTICE README.md package/
+          tar -czf "$name.tar.gz" -C package .
+          printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.name }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      NDK_VERSION: 27.0.12077973
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - run: sdkmanager 'ndk;27.0.12077973'
+      - name: Install Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
       - run: |
           cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
             -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
           cmake --build build-android --parallel 3
+      - name: Package Android binaries
+        run: |
+          cmake --install build-android --prefix package --strip
+          cp LICENSE NOTICE README.md package/
+          tar -czf audio_embed-android-arm64.tar.gz -C package .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audio_embed-android-arm64
+          path: audio_embed-android-arm64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: audio_embed-*
+          path: dist
+          merge-multiple: true
+      - name: Publish release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum audio_embed-*.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            audio_embed-*.tar.gz SHA256SUMS

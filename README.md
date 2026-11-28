@@ -16,6 +16,17 @@ macOS, and Android arm64. Read the output width with `ae_model_dimension`.
 [Checkpoint references and checksums](tests/variants.json) list the published
 F16 and F32 assets by model size.
 
+## Downloads
+
+Open a successful [GitHub Actions run](https://github.com/ckadirt/audio_embed.cpp/actions/workflows/ci.yml)
+to download the Linux, macOS, or Android arm64 artifact. Each archive contains
+the CLI in `bin/`, the shared library in `lib/`, and the C header in
+`include/`. Version tags beginning with `v` publish the same archives and
+SHA-256 checksums to [GitHub Releases](https://github.com/ckadirt/audio_embed.cpp/releases).
+
+Checkpoints are distributed separately through the upstream Hugging Face
+repositories pinned in [the checkpoint manifest](tests/variants.json).
+
 ## Build
 
 ```sh
