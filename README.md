@@ -1,9 +1,20 @@
 # audio_embed.cpp
 
-A C++20 audio embedding prototype for LAION CLAP2 XXS. It reads the
-published float GGUF, maps its weights once, and produces normalized
-224-dimensional audio vectors from mono PCM through a small C ABI.
-The CPU build covers Linux, macOS, and Android arm64.
+A C++20 audio embedding prototype for the LAION CLAP2 family. It reads the
+published float GGUFs, maps weights once, and produces normalized audio
+vectors from mono PCM through a small C ABI. The CPU build covers Linux,
+macOS, and Android arm64. Read the output width with `ae_model_dimension`.
+
+| Model | Embedding dimensions | F16 checkpoint | F32 checkpoint |
+| --- | ---: | ---: | ---: |
+| CLAP2 XXS | 224 | 56 MB | 111 MB |
+| CLAP2 XS | 320 | 98 MB | 195 MB |
+| CLAP2 Small | 512 | 210 MB | 417 MB |
+| CLAP2 Medium | 640 | 307 MB | 613 MB |
+| CLAP2 Large | 960 | 682 MB | 1,362 MB |
+
+[Checkpoint references and checksums](tests/variants.json) list the published
+F16 and F32 assets by model size.
 
 ## Build
 
@@ -37,16 +48,23 @@ The CLI reports model load, decode, warmup, p50, p95, last-clip stage times,
 and peak process RSS separately. `embed` and `bench` use the first
 30 seconds at most.
 
-The optional prototype flags form a bitmask. `1` uses the dense mel reference,
-`2` enables fused attention, and `4` uses FP16 weights directly for dense
-matmuls. The default uses sparse mel and reference F32 graph arithmetic.
-Use `6` to test both experimental graph paths together.
+The optional CPU flags form a bitmask. `1` uses the dense mel reference,
+`2` enables fused attention, `4` uses FP16 weights directly for dense matmuls,
+and `16` fuses axial RoPE. The default uses sparse mel and reference F32 graph
+arithmetic. Use `22` for fused attention, direct FP16 matmul, and fused axial
+RoPE together. Flags `6` retain the earlier fast graph for comparison.
 
 [Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
 and OpenCLIP reference. The fixtures are generated tones. To regenerate the
 vectors, run `tests/make_goldens.py` in Python with OpenCLIP 4.2.2 and supply
 the pinned stock `clap` executable, the GGUF, and the pinned OpenCLIP model
 directory. Python serves the development tests and reference generation.
+With the published F16 GGUFs in `weights/`, check all model sizes against the
+stock CLI with:
+
+```sh
+python3 tests/verify_variants.py build/aembed /path/to/stock/clap weights
+```
 
 ## Android
 
@@ -60,7 +78,7 @@ cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-android --parallel
 adb shell mkdir -p /data/local/tmp/aembed
 adb push build-android/aembed build-android/libaudio_embed.so weights/clap2-xxs.gguf example.flac /data/local/tmp/aembed/
-adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-xxs.gguf example.flac 12 4 6'
+adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-xxs.gguf example.flac 12 4 22'
 ```
 
 Run the generated-fixture parity suite on a connected device with
@@ -80,7 +98,7 @@ validation. Interrupting the process keeps completed rows available for resume.
 ```sh
 adb shell 'cd /data/local/tmp/aembed &&
   find /sdcard/Music -type f \( -iname "*.flac" -o -iname "*.mp3" -o -iname "*.wav" -o -iname "*.m4a" \) -print0 > tracks.nul &&
-  LD_LIBRARY_PATH=. ./aembed index clap2-xxs.gguf tracks.nul index 2 2 6'
+  LD_LIBRARY_PATH=. ./aembed index clap2-xxs.gguf tracks.nul index 2 2 22'
 ```
 
 The indexer samples three 10-second excerpts at 10%, 50%, and 90% of the

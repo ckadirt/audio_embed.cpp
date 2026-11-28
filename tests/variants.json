@@ -1,0 +1,87 @@
+{
+  "xxs": {
+    "dimensions": 224,
+    "repository": "gorse-io/clap2-xxs-audioxl-s1B-GGUF",
+    "revision": "10af08b48a52f1d884b4910dfd1b847999efab6d",
+    "formats": {
+      "f16": {
+        "filename": "clap2-xxs-audioxl-s1B-f16.gguf",
+        "bytes": 56267296,
+        "sha256": "b822b43af42161f82e01eb6ce3aef194ce63e31afeda4d0feb8698f7724d9e3c"
+      },
+      "f32": {
+        "filename": "clap2-xxs-audioxl-s1B-f32.gguf",
+        "bytes": 110753056,
+        "sha256": "27d0bf942fe9e2d001f0b69f2440493be49f37e32b848d19ee659e842592ab23"
+      }
+    }
+  },
+  "xs": {
+    "dimensions": 320,
+    "repository": "gorse-io/clap2-xs-audioxl-s1B-GGUF",
+    "revision": "247778b9a2673a1953016a0429e3f7469539ddc1",
+    "formats": {
+      "f16": {
+        "filename": "clap2-xs-audioxl-s1B-f16.gguf",
+        "bytes": 98337632,
+        "sha256": "60e2465c6eef30a17470d07a0d9148cc76f978417e75a534f884ef0b1fe5883f"
+      },
+      "f32": {
+        "filename": "clap2-xs-audioxl-s1B-f32.gguf",
+        "bytes": 194811232,
+        "sha256": "347c4186340847586d14c0d47105eb33c674465322ea2b198bb29a145ecfb597"
+      }
+    }
+  },
+  "small": {
+    "dimensions": 512,
+    "repository": "gorse-io/clap2-small-audioxl-s1B-GGUF",
+    "revision": "4db7921a8e680d13d1982be04e145b502e0f90a8",
+    "formats": {
+      "f16": {
+        "filename": "clap2-small-audioxl-s1B-f16.gguf",
+        "bytes": 209595040,
+        "sha256": "6036e0fb4675acfa34b55432537622379876b19bc4537ef4499c58cc4cde0cb5"
+      },
+      "f32": {
+        "filename": "clap2-small-audioxl-s1B-f32.gguf",
+        "bytes": 417168032,
+        "sha256": "1f580fa66d0a38eef1ad647c8b2218c6f06917c8a3b29615cced11c193e4642f"
+      }
+    }
+  },
+  "medium": {
+    "dimensions": 640,
+    "repository": "gorse-io/clap2-medium-audioxl-s1B-GGUF",
+    "revision": "565002d017872ed5a3872411ec41280d129d4844",
+    "formats": {
+      "f16": {
+        "filename": "clap2-medium-audioxl-s1B-f16.gguf",
+        "bytes": 307387296,
+        "sha256": "35cdf000f1788f2d7c413674dd8e416e8991dcc926c30706f39980cf572125ea"
+      },
+      "f32": {
+        "filename": "clap2-medium-audioxl-s1B-f32.gguf",
+        "bytes": 612646816,
+        "sha256": "6d5258f676f912c77984f178d51a803087af5951c54ab017b66c28919278fa6d"
+      }
+    }
+  },
+  "large": {
+    "dimensions": 960,
+    "repository": "gorse-io/clap2-large-audioxl-s1B-GGUF",
+    "revision": "b1ba4a60f228f689f15efeb38f05d191a5283bb0",
+    "formats": {
+      "f16": {
+        "filename": "clap2-large-audioxl-s1B-f16.gguf",
+        "bytes": 682163360,
+        "sha256": "db8d4be2a2c7992e8d1f9d2f16d3bfebe54d09bb51350a7abb5a3fa8553d1424"
+      },
+      "f32": {
+        "filename": "clap2-large-audioxl-s1B-f32.gguf",
+        "bytes": 1361875616,
+        "sha256": "b6fc6b94ebe9bdcca5740c54b65e897bb2ca6630f2dd79916b0c92711e9c156a"
+      }
+    }
+  }
+}

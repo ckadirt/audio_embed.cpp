@@ -35,7 +35,8 @@ AE_API const char *ae_model_revision(const ae_model *model);
 typedef enum ae_context_flag {
     AE_REFERENCE_FRONTEND = 1,
     AE_FLASH_ATTENTION = 2,
-    AE_FP16_MATMUL = 4
+    AE_FP16_MATMUL = 4,
+    AE_FUSED_ROPE = 16 /* Fused axial rotation on the CPU backend. */
 } ae_context_flag;
 
 typedef struct ae_timing {

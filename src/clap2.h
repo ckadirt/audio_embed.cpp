@@ -15,10 +15,10 @@ class Clap2 {
 public:
     explicit Clap2(const char *path);
     static constexpr unsigned sample_rate = 32000;
-    static constexpr size_t dimension = 224;
+    size_t dimension() const { return shape.projection; }
     const std::string revision;
     const Patches &preprocess(std::span<const float> pcm, FrontendScratch &scratch, bool reference) const;
-    std::unique_ptr<Graph> build(const Patches &patches, bool flash, bool fp16_matmul) const;
+    std::unique_ptr<Graph> build(const Patches &patches, uint32_t flags) const;
 
 private:
     struct Layer {
@@ -32,7 +32,13 @@ private:
         Linear down;
     };
 
-    static constexpr int width = 224, heads = 4, intermediate = 640, depth = 12;
+    struct Shape {
+        int projection;
+        int width;
+        int heads;
+        int intermediate;
+        int depth;
+    } shape{};
     static constexpr int bins = 128, patch = 16, nfft = 1024, hop = 320;
     std::vector<Layer> layers;
     Linear patch_embedding, pool_query, pool_key_value, pool_output, pool_up, pool_down;

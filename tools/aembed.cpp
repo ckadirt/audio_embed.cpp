@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
             return ae::tools::index_tracks(argv[2], argv[3], argv[4],
                 argc > 5 ? number(argv[5], 1, 4) : 2,
                 argc > 6 ? number(argv[6], 1, 16) : 2,
-                argc > 7 ? number(argv[7], 0, 7) : 0);
+                argc > 7 ? number(argv[7], 0, 31) : 0);
         }
         if (argc < 4 || argc > 7) {
             usage();
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
         const int repeats = bench && argc > 4 ? number(argv[4], 1, 10000) : 1;
         const int thread_arg = bench ? 5 : 4;
         const int threads = argc > thread_arg ? number(argv[thread_arg], 0, 64) : 0;
-        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 7) : 0;
+        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 31) : 0;
         const auto load_started = Clock::now();
         ae_model *loaded = nullptr;
         require(ae_model_load(argv[2], &loaded));
@@ -124,7 +124,8 @@ int main(int argc, char **argv) {
             const auto percentile = [&](size_t p) { return times[(times.size() * p + 99) / 100 - 1]; };
             const auto stages = ae_context_last_timing(context.get());
             std::cout << "{\"model_revision\":" << std::quoted(ae_model_revision(model.get()))
-                      << ",\"frontend\":\"clap2-xxs-v1\",\"repeats\":" << repeats
+                      << ",\"frontend\":" << std::quoted(out.size() == 224 ? "clap2-xxs-v1" : "clap2-v1")
+                      << ",\"repeats\":" << repeats
                       << ",\"load_s\":" << load_seconds << ",\"decode_s\":" << decode_seconds
                       << ",\"flags\":" << flags << ",\"last_resample_s\":" << stages.resample_s
                       << ",\"last_frontend_s\":" << stages.frontend_s << ",\"last_graph_setup_s\":" << stages.graph_setup_s

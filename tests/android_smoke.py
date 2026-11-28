@@ -39,7 +39,7 @@ def main():
             print(shell("./ae_api_test", "model.gguf"), end="")
             print(shell("./ae_tower_test", "model.gguf", "golden.json"), end="")
             results = []
-            for flags in ("0", "6"):
+            for flags in ("0", "22"):
                 vectors = [json.loads(shell("./aembed", "embed", "model.gguf", clip.name, "2", flags))
                            for clip in clips]
                 assert all(len(vector) == 224 and math.isclose(dot(vector, vector), 1, abs_tol=1e-5)

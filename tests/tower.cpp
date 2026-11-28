@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
         for (const auto &test : golden.at("tower")) {
             const int time = test.at("time");
             const auto expected = test.at("pytorch").get<std::vector<float>>();
-            if (expected.size() != ae::Clap2::dimension || time < 1 || time > 188)
+            if (expected.size() != model.dimension() || time < 1 || time > 188)
                 throw std::runtime_error("invalid tower fixture");
             const int rows = 8 * time, columns = 256;
             ae::Patches patches{std::vector<float>(rows * columns), rows, columns, time};
@@ -34,9 +34,9 @@ int main(int argc, char **argv) {
                 for (int col = 0; col < columns; ++col)
                     patches.values[row * columns + col] = float((row * 13 + col * 17) % 257 - 128) / 7;
             }
-            auto graph = model.build(patches, false, false);
+            auto graph = model.build(patches, 0);
             if (!graph->allocate(arena.get())) throw std::bad_alloc();
-            std::vector<float> actual(ae::Clap2::dimension);
+            std::vector<float> actual(model.dimension());
             graph->execute(cpu.get(), patches.values, actual);
             double cosine = 0, squared_norm = 0;
             for (size_t i = 0; i < actual.size(); ++i) {

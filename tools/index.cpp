@@ -33,7 +33,8 @@ using Clock = std::chrono::steady_clock;
 namespace fs = std::filesystem;
 using Context = std::unique_ptr<ae_context, decltype(&ae_context_free)>;
 
-constexpr std::string_view policy = "clap2-xxs-v1/3x10-10-50-90/l2-mean";
+constexpr std::string_view xxs_policy = "clap2-xxs-v1/3x10-10-50-90/l2-mean";
+constexpr std::string_view family_policy = "clap2-v1/3x10-10-50-90/l2-mean";
 
 void require(ae_status status) {
     if (status != AE_OK) throw std::runtime_error(ae_last_error());
@@ -192,6 +193,7 @@ int index_tracks(const char *checkpoint, const char *manifest, const char *outpu
     require(ae_model_load(checkpoint, &loaded));
     const std::unique_ptr<ae_model, decltype(&ae_model_free)> model(loaded, ae_model_free);
     const size_t dimension = ae_model_dimension(loaded);
+    const auto policy = dimension == 224 ? xxs_policy : family_policy;
     const json run_info = {{"policy", policy}, {"model_revision", ae_model_revision(loaded)},
                            {"checkpoint_path", fs::canonical(checkpoint).string()},
                            {"checkpoint_stamp", file_stamp(checkpoint)}, {"inputs", paths},

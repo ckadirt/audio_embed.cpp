@@ -53,7 +53,7 @@ def main():
             vector = json.loads(subprocess.check_output([exe, "embed", model, clip, "2"]))
             assert len(vector) == 224 and math.isclose(dot(vector, vector), 1, abs_tol=1e-5), case["name"]
             actual.append(vector)
-            fast = json.loads(subprocess.check_output([exe, "embed", model, clip, "2", "6"]))
+            fast = json.loads(subprocess.check_output([exe, "embed", model, clip, "2", "22"]))
             assert len(fast) == 224 and math.isclose(dot(fast, fast), 1, abs_tol=1e-5), case["name"]
             accelerated.append(fast)
         bad = folder / "bad.gguf"

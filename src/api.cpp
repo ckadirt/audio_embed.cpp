@@ -4,7 +4,6 @@
 #include <ggml-cpu.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -18,7 +17,7 @@ struct ae_model {
 
 struct ae_context {
     ae_context(std::shared_ptr<const ae::Clap2> model, int threads, uint32_t options)
-        : model(std::move(model)), flags(options) {
+        : model(std::move(model)), embedding(this->model->dimension()), flags(options) {
         if (!backend) throw std::runtime_error("could not start ggml CPU backend");
         if (!arena) throw std::bad_alloc();
         ggml_backend_cpu_set_n_threads(backend.get(), threads ? threads :
@@ -31,6 +30,7 @@ struct ae_context {
         ggml_gallocr_new(ggml_backend_cpu_buffer_type()), ggml_gallocr_free};
     std::unique_ptr<ae::Graph> graph;
     ae::FrontendScratch scratch;
+    std::vector<float> embedding;
     int rows = 0;
     const uint32_t flags;
     ae_timing timing{};
@@ -75,7 +75,7 @@ ae_status ae_model_load(const char *path, ae_model **out) {
 }
 
 void ae_model_free(ae_model *model) { delete model; }
-size_t ae_model_dimension(const ae_model *model) { return model ? ae::Clap2::dimension : 0; }
+size_t ae_model_dimension(const ae_model *model) { return model ? model->model->dimension() : 0; }
 const char *ae_model_revision(const ae_model *model) { return model ? model->model->revision.c_str() : ""; }
 
 ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context **out) {
@@ -84,7 +84,8 @@ ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context *
 
 ae_status ae_context_create_with_flags(const ae_model *model, int32_t threads, uint32_t flags, ae_context **out) {
     if (out) *out = nullptr;
-    constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL;
+    constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL |
+                                 AE_FUSED_ROPE;
     if (!model || !out || threads < 0 || threads > 64 || (flags & ~options))
         return error(AE_INVALID_ARGUMENT, "invalid context model, output, thread count or flags");
     return invoke(AE_RUNTIME_ERROR, [&] { *out = new ae_context(model->model, threads, flags); });
@@ -96,7 +97,7 @@ void ae_context_free(ae_context *context) { delete context; }
 
 ae_status ae_encode_pcm(ae_context *context, const float *pcm, size_t samples,
                         uint32_t sample_rate, float *out, size_t capacity) {
-    if (!context || !pcm || !out || capacity < ae::Clap2::dimension)
+    if (!context || !pcm || !out || capacity < context->model->dimension())
         return error(AE_INVALID_ARGUMENT, "context, input, and a full output buffer are required");
     if (sample_rate < 8000 || sample_rate > 192000 || samples == 0 || samples > 30 * sample_rate)
         return error(AE_INVALID_ARGUMENT, "PCM must be 8–192 kHz and at most 30 seconds");
@@ -117,13 +118,12 @@ ae_status ae_encode_pcm(ae_context *context, const float *pcm, size_t samples,
         const auto setup_started = Clock::now();
         if (!context->graph || context->rows != patches.rows) {
             context->graph.reset();
-            auto graph = context->model->build(patches, context->flags & AE_FLASH_ATTENTION,
-                                               context->flags & AE_FP16_MATMUL);
+            auto graph = context->model->build(patches, context->flags);
             if (!graph->allocate(context->arena.get())) throw std::bad_alloc();
             context->rows = patches.rows;
             context->graph = std::move(graph);
         }
-        std::array<float, ae::Clap2::dimension> result;
+        auto &result = context->embedding;
         const auto execution_started = Clock::now();
         context->graph->execute(context->backend.get(), patches.values, result);
         if (!std::all_of(result.begin(), result.end(), [](float x) { return std::isfinite(x); }))

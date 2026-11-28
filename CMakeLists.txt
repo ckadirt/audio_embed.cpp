@@ -61,7 +61,7 @@ if(BUILD_TESTING)
 
     add_executable(ae_tower_test tests/tower.cpp ${AE_MODEL_SOURCES})
     target_compile_features(ae_tower_test PRIVATE cxx_std_20)
-    target_include_directories(ae_tower_test PRIVATE src)
+    target_include_directories(ae_tower_test PRIVATE src include)
     target_include_directories(ae_tower_test SYSTEM PRIVATE thirdparty/json/single_include)
     target_link_libraries(ae_tower_test PRIVATE ggml ae_audio)
 endif()

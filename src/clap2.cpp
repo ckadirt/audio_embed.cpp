@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // CLAP2 model and frontend adapted from clap.cpp, Copyright 2026 clap.cpp Authors.
 #include "clap2.h"
+#include "audio_embed.h"
 
 #include <nlohmann/json.hpp>
 
@@ -33,19 +34,50 @@ Rotary axial_rope(Graph &graph, int tokens, int heads, int width, int time, floa
             sine[static_cast<size_t>(token) * pairs + pair] = std::sin(angle);
         }
     }
-    auto *c = graph.ctx();
-    return {ggml_reshape_4d(c, graph.input(cosine, pairs, tokens), 1, pairs, 1, tokens),
-            ggml_reshape_4d(c, graph.input(sine, pairs, tokens), 1, pairs, 1, tokens)};
+    return {graph.input(cosine, pairs, tokens), graph.input(sine, pairs, tokens)};
 }
 
-ggml_tensor *rotate(Graph &g, ggml_tensor *x, int heads, const Rotary &tables) {
+void rotate_rows(ggml_tensor *output, const ggml_tensor *input, const ggml_tensor *cosine,
+                 const ggml_tensor *sine, int thread, int threads, void *) {
+    const int64_t pairs = cosine->ne[0], tokens = cosine->ne[1];
+    const int64_t head_width = 2 * pairs, heads = input->ne[0] / head_width;
+    const auto *src = static_cast<const float *>(input->data);
+    const auto *cos = static_cast<const float *>(cosine->data);
+    const auto *sin = static_cast<const float *>(sine->data);
+    auto *dst = static_cast<float *>(output->data);
+    // Q/K are strided views of QKV. The result owns contiguous rows so
+    // attention can consume them without separate slice copies.
+    const int64_t total = tokens * heads;
+    const int64_t first = total * thread / threads, last = total * (thread + 1) / threads;
+    for (int64_t row = first; row < last; ++row) {
+        const int64_t token = row / heads;
+        const int64_t source_offset = token * (input->nb[1] / sizeof(float)) + (row % heads) * head_width;
+        const int64_t offset = row * head_width, table_offset = token * pairs;
+        for (int64_t pair = 0; pair < pairs; ++pair) {
+            const float u = src[source_offset + 2 * pair], v = src[source_offset + 2 * pair + 1];
+            const float c = cos[table_offset + pair], s = sin[table_offset + pair];
+            dst[offset + 2 * pair] = u * c - v * s;
+            dst[offset + 2 * pair + 1] = u * s + v * c;
+        }
+    }
+}
+
+ggml_tensor *rotate(Graph &g, ggml_tensor *qkv, int first, int width, int heads,
+                    const Rotary &tables, bool fused) {
     auto *c = g.ctx();
-    const int width = x->ne[0], tokens = x->ne[1], pairs = width / heads / 2;
+    const int tokens = qkv->ne[1], pairs = width / heads / 2;
+    auto *x = ggml_view_2d(c, qkv, width, tokens, qkv->nb[1], first * qkv->nb[0]);
+    if (fused) {
+        return ggml_map_custom3(c, x, tables.cosine, tables.sine, rotate_rows, GGML_N_TASKS_MAX, nullptr);
+    }
+    x = ggml_cont(c, x);
+    auto *cos = ggml_reshape_4d(c, tables.cosine, 1, pairs, 1, tokens);
+    auto *sin = ggml_reshape_4d(c, tables.sine, 1, pairs, 1, tokens);
     x = ggml_reshape_4d(c, x, 2, pairs, heads, tokens);
     auto *even = ggml_view_4d(c, x, 1, pairs, heads, tokens, x->nb[1], x->nb[2], x->nb[3], 0);
     auto *odd = ggml_view_4d(c, x, 1, pairs, heads, tokens, x->nb[1], x->nb[2], x->nb[3], sizeof(float));
-    auto *a = ggml_sub(c, ggml_mul(c, even, tables.cosine), ggml_mul(c, odd, tables.sine));
-    auto *b = ggml_add(c, ggml_mul(c, even, tables.sine), ggml_mul(c, odd, tables.cosine));
+    auto *a = ggml_sub(c, ggml_mul(c, even, cos), ggml_mul(c, odd, sin));
+    auto *b = ggml_add(c, ggml_mul(c, even, sin), ggml_mul(c, odd, cos));
     return ggml_reshape_2d(c, ggml_concat(c, a, b, 0), width, tokens);
 }
 
@@ -77,9 +109,19 @@ Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata(
     const auto &rope = audio.at("rope_parameters");
     const auto &features = processor.at("feature_extractor");
 
-    if (config.at("projection_dim") != dimension || config.at("projection_hidden_act") != "gelu" ||
-        audio.at("hidden_size") != width || audio.at("num_attention_heads") != heads ||
-        audio.at("intermediate_size") != intermediate || audio.at("num_hidden_layers") != depth ||
+    // The five published NaFlex audio towers share a frontend and differ in
+    // tensor geometry. Large projects 1024 audio features into 960 dimensions.
+    constexpr std::array variants{
+        Shape{224, 224, 4, 640, 12}, Shape{320, 320, 5, 896, 12},
+        Shape{512, 512, 8, 1408, 12}, Shape{640, 640, 10, 1728, 12},
+        Shape{960, 1024, 16, 2816, 12},
+    };
+    const auto variant = std::find_if(variants.begin(), variants.end(), [&](const Shape &v) {
+        return config.at("projection_dim") == v.projection &&
+               audio.at("hidden_size") == v.width && audio.at("num_attention_heads") == v.heads &&
+               audio.at("intermediate_size") == v.intermediate && audio.at("num_hidden_layers") == v.depth;
+    });
+    if (variant == variants.end() || config.at("projection_hidden_act") != "gelu" ||
         audio.at("num_mel_bins") != bins || audio.at("patch_size") != patch ||
         audio.at("num_register_tokens") != 1 || audio.at("hidden_act") != "silu" ||
         audio.at("attention_bias") != true || audio.at("mlp_bias") != true ||
@@ -88,7 +130,9 @@ Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata(
         features.at("n_fft") != nfft || features.at("hop_length") != hop ||
         features.at("feature_size") != bins || features.at("patch_size") != patch ||
         !features.at("max_num_patches").is_null())
-        throw std::runtime_error("unsupported CLAP2 XXS audio architecture or frontend");
+        throw std::runtime_error("unsupported CLAP2 audio architecture or frontend");
+    shape = *variant;
+    const auto [projection, width, heads, intermediate, depth] = shape;
 
     epsilon = audio.at("rms_norm_eps");
     theta = rope.at("rope_theta");
@@ -128,8 +172,8 @@ Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata(
     pool_output = linear(base + "head.o_proj", width, width);
     pool_up = linear(base + "head.fc1", width, intermediate);
     pool_down = linear(base + "head.fc2", intermediate, width);
-    projection_in = linear("audio_projection.linear1", width, dimension);
-    projection_out = linear("audio_projection.linear2", dimension, dimension);
+    projection_in = linear("audio_projection.linear1", width, projection);
+    projection_out = linear("audio_projection.linear2", projection, projection);
 }
 
 void Clap2::build_frontend(float fmin, float fmax) {
@@ -223,10 +267,13 @@ const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &sc
     return result;
 }
 
-std::unique_ptr<Graph> Clap2::build(const Patches &patches, bool flash, bool fp16_matmul) const {
-    auto graph = std::make_unique<Graph>(fp16_matmul);
+std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags) const {
+    const bool flash = flags & AE_FLASH_ATTENTION;
+    const bool fused = flags & AE_FUSED_ROPE;
+    auto graph = std::make_unique<Graph>(flags & AE_FP16_MATMUL);
     auto &g = *graph;
     auto *c = g.ctx();
+    const int width = shape.width, heads = shape.heads, intermediate = shape.intermediate;
     g.patch_input = ggml_new_tensor_2d(c, GGML_TYPE_F32, patches.columns, patches.rows);
     ggml_set_input(g.patch_input);
     auto *x = g.linear(g.patch_input, patch_embedding);
@@ -235,8 +282,8 @@ std::unique_ptr<Graph> Clap2::build(const Patches &patches, bool flash, bool fp1
     const auto rope = axial_rope(g, patches.rows + 1, heads, width, patches.time, theta);
     for (const auto &layer : layers) {
         auto *qkv = g.linear(rms(g, x, layer.input_norm, epsilon), layer.qkv);
-        auto *q = rotate(g, g.slice(qkv, 0, width), heads, rope);
-        auto *k = rotate(g, g.slice(qkv, width, width), heads, rope);
+        auto *q = rotate(g, qkv, 0, width, heads, rope, fused);
+        auto *k = rotate(g, qkv, width, width, heads, rope, fused);
         auto *v = g.slice(qkv, 2 * width, width);
         auto *y = g.linear(attention(g, q, k, v, heads, flash), layer.attention_output);
         x = ggml_add(c, x, ggml_mul(c, y, g.weight(layer.attention_scale)));
