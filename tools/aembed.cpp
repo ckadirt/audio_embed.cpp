@@ -31,6 +31,11 @@ int number(const char *s, int minimum, int maximum) {
     return result;
 }
 
+bool packed_q8(const char *option) {
+    if (std::string_view(option) != "q8") throw std::invalid_argument("weight format must be q8");
+    return true;
+}
+
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
@@ -55,9 +60,9 @@ void print_vector(const std::vector<float> &values) {
 }
 
 void usage() {
-    std::cout << "Usage: aembed embed MODEL AUDIO [THREADS] [FLAGS]\n"
-                 "       aembed bench MODEL AUDIO [REPEATS] [THREADS] [FLAGS]\n"
-                 "       aembed index MODEL NUL_MANIFEST OUTPUT [WORKERS] [THREADS] [FLAGS]\n";
+    std::cout << "Usage: aembed embed MODEL AUDIO [THREADS] [FLAGS] [q8]\n"
+                 "       aembed bench MODEL AUDIO [REPEATS] [THREADS] [FLAGS] [q8]\n"
+                 "       aembed index MODEL NUL_MANIFEST OUTPUT [WORKERS] [THREADS] [FLAGS] [q8]\n";
 }
 }
 
@@ -68,22 +73,23 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "index") {
-            if (argc < 5 || argc > 8) {
+            if (argc < 5 || argc > 9) {
                 usage();
                 return 2;
             }
             return ae::tools::index_tracks(argv[2], argv[3], argv[4],
                 argc > 5 ? number(argv[5], 1, 4) : 2,
                 argc > 6 ? number(argv[6], 1, 16) : 2,
-                argc > 7 ? number(argv[7], 0, 31) : 0);
+                argc > 7 ? number(argv[7], 0, 31) : 0,
+                argc > 8 && packed_q8(argv[8]));
         }
-        if (argc < 4 || argc > 7) {
+        if (argc < 4 || argc > 8) {
             usage();
             return 2;
         }
         const std::string_view command = argv[1];
         const bool bench = command == "bench";
-        if ((!bench && command != "embed") || (!bench && argc > 6)) {
+        if ((!bench && command != "embed") || (!bench && argc > 7)) {
             usage();
             return 2;
         }
@@ -93,7 +99,9 @@ int main(int argc, char **argv) {
         const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 31) : 0;
         const auto load_started = Clock::now();
         ae_model *loaded = nullptr;
-        require(ae_model_load(argv[2], &loaded));
+        const bool use_q8 = argc > thread_arg + 2 && packed_q8(argv[thread_arg + 2]);
+        const auto load = use_q8 ? ae_model_load_q8 : ae_model_load;
+        require(load(argv[2], &loaded));
         const Model model(loaded, ae_model_free);
         const auto load_seconds = elapsed(load_started);
         ae_context *created = nullptr;

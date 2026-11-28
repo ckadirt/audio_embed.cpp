@@ -13,7 +13,7 @@ class Clap2 {
     Checkpoint checkpoint;
 
 public:
-    explicit Clap2(const char *path);
+    explicit Clap2(const char *path, bool packed_q8 = false);
     static constexpr unsigned sample_rate = 32000;
     size_t dimension() const { return shape.projection; }
     const std::string revision;

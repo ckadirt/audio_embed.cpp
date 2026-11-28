@@ -32,7 +32,8 @@ ggml_tensor *Graph::matmul(ggml_tensor *left, ggml_tensor *right) {
 }
 
 ggml_tensor *Graph::linear(ggml_tensor *x, const Linear &weights) {
-    auto *result = matmul(fp16_matmul ? weights.weight : weight(weights.weight), x);
+    const bool direct = fp16_matmul || ggml_is_quantized(weights.weight->type);
+    auto *result = matmul(direct ? weights.weight : weight(weights.weight), x);
     if (weights.bias) result = ggml_add(ctx(), result, weight(weights.bias));
     return result;
 }

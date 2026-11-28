@@ -52,14 +52,17 @@ jobs:
           - package: audio_embed-android-arm64
             arm_arch: ''
             tiled_matmul: 'OFF'
+            kleidiai: 'OFF'
           - package: audio_embed-android-arm64-armv82
             arm_arch: armv8.2-a+fp16+dotprod
             tiled_matmul: 'ON'
+            kleidiai: 'ON'
     runs-on: ubuntu-24.04
     env:
       PACKAGE_NAME: ${{ matrix.package }}
       ARM_ARCH: ${{ matrix.arm_arch }}
       TILED_MATMUL: ${{ matrix.tiled_matmul }}
+      KLEIDIAI: ${{ matrix.kleidiai }}
       NDK_VERSION: 27.0.12077973
     steps:
       - uses: actions/checkout@v6
@@ -74,7 +77,7 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
             -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
-            -DGGML_CPU_ARM_ARCH="$ARM_ARCH" -DGGML_LLAMAFILE="$TILED_MATMUL"
+            -DGGML_CPU_ARM_ARCH="$ARM_ARCH" -DGGML_LLAMAFILE="$TILED_MATMUL" -DGGML_CPU_KLEIDIAI="$KLEIDIAI"
           cmake --build build-android --parallel 3
       - name: Package Android binaries
         run: |

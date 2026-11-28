@@ -80,7 +80,8 @@ python3 tests/verify_variants.py build/aembed /path/to/stock/clap weights
 ## Android
 
 The optional `audio_embed-android-arm64-armv82` package uses the tiled
-ggml CPU matmul kernel. It requires Armv8.2-A with FP16 vector arithmetic
+ggml CPU matmul kernel and optionally packs Q8 weights with KleidiAI. It
+requires Armv8.2-A with FP16 vector arithmetic
 and dot-product support. The Android arm64 package supports the baseline
 Arm64 ISA.
 
@@ -98,27 +99,34 @@ adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-x
 ```
 
 To build the Armv8.2-A package from the command line, add
-`-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod -DGGML_LLAMAFILE=ON`
+`-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod -DGGML_LLAMAFILE=ON -DGGML_CPU_KLEIDIAI=ON`
 to the Android CMake command.
 
 Run the generated-fixture parity suite on a connected device with
 `python3 tests/android_smoke.py build-android weights/clap2-xxs.gguf`.
 
-For benchmarking a handset that reports FP16 and dot-product support, the
-device-specific build can use `-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod`.
-
 ### Index a library
 
 Create a NUL-separated manifest on the device and pass it to the native CLI.
 Use a dedicated output directory. Each track yields one JSON record with its
-sample offsets and pooled vector. A rerun using the same manifest, model and
-kernel flags reuses completed records whose source stamps and vectors pass
+sample offsets and pooled vector. A rerun using the same manifest, model,
+kernel flags, and weight format reuses completed records whose source stamps and vectors pass
 validation. Interrupting the process keeps completed rows available for resume.
 
 ```sh
 adb shell 'cd /data/local/tmp/aembed &&
   find /sdcard/Music -type f \( -iname "*.flac" -o -iname "*.mp3" -o -iname "*.wav" -o -iname "*.m4a" \) -print0 > tracks.nul &&
   LD_LIBRARY_PATH=. ./aembed index clap2-xxs.gguf tracks.nul index 2 2 22'
+```
+
+The Armv8.2-A package accepts a trailing `q8` on `embed`, `bench`, or
+`index`. It packs the transformer's linear weights once on model load and
+shares them between workers. Supply the same F16 or F32 GGUF. The other
+tensors keep their checkpoint precision. The C API exposes this mode via
+`ae_model_load_q8`.
+
+```sh
+LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-q8 4 1 22 q8
 ```
 
 The indexer samples three 10-second excerpts at 10%, 50%, and 90% of the

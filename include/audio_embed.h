@@ -27,6 +27,9 @@ AE_API const char *ae_last_error(void);
 /* Load mapped weights from an immutable file. Keep the file intact while any
  * context uses it. Freeing a model handle leaves its existing contexts usable. */
 AE_API ae_status ae_model_load(const char *path, ae_model **out);
+/* Pack the transformer's linear weights as Q8 on load. Requires the Arm
+ * KleidiAI dot-product backend and uses the same float GGUF file. */
+AE_API ae_status ae_model_load_q8(const char *path, ae_model **out);
 AE_API void ae_model_free(ae_model *model);
 AE_API size_t ae_model_dimension(const ae_model *model);
 /* Borrowed until the model handle is freed. Empty if the checkpoint omits it. */

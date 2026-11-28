@@ -173,7 +173,7 @@ long peak_rss() {
 }
 
 int index_tracks(const char *checkpoint, const char *manifest, const char *output,
-                 int workers, int threads, uint32_t flags) {
+                 int workers, int threads, uint32_t flags, bool packed_q8) {
     // A NUL-separated manifest preserves spaces and newlines in track paths.
     std::ifstream list(manifest, std::ios::binary);
     if (!list) throw std::runtime_error("cannot read audio manifest");
@@ -190,18 +190,20 @@ int index_tracks(const char *checkpoint, const char *manifest, const char *outpu
     fs::create_directories(directory);
     const OutputLock lock(directory / ".lock");
     ae_model *loaded = nullptr;
-    require(ae_model_load(checkpoint, &loaded));
+    const auto load = packed_q8 ? ae_model_load_q8 : ae_model_load;
+    require(load(checkpoint, &loaded));
     const std::unique_ptr<ae_model, decltype(&ae_model_free)> model(loaded, ae_model_free);
     const size_t dimension = ae_model_dimension(loaded);
     const auto policy = dimension == 224 ? xxs_policy : family_policy;
-    const json run_info = {{"policy", policy}, {"model_revision", ae_model_revision(loaded)},
+    json run_info = {{"policy", policy}, {"model_revision", ae_model_revision(loaded)},
                            {"checkpoint_path", fs::canonical(checkpoint).string()},
                            {"checkpoint_stamp", file_stamp(checkpoint)}, {"inputs", paths},
                            {"flags", flags}};
+    if (packed_q8) run_info["weight_format"] = "packed-q8";
     const auto info = directory / "run.json";
     if (fs::exists(info)) {
         if (read_json(info) != run_info)
-            throw std::runtime_error("resume requires the same manifest, checkpoint, and kernel flags");
+            throw std::runtime_error("resume requires the same manifest, checkpoint, kernel flags, and weight format");
     } else {
         write_json(info, run_info);
     }

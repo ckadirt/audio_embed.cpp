@@ -63,16 +63,19 @@ ae_status invoke(ae_status failure, F &&action) {
         return error(failure, "unknown native error");
     }
 }
+ae_status load_model(const char *path, ae_model **out, bool packed_q8) {
+    if (out) *out = nullptr;
+    if (!path || !*path || !out) return error(AE_INVALID_ARGUMENT, "model path and output are required");
+    return invoke(AE_MODEL_ERROR, [&] { *out = new ae_model{std::make_shared<ae::Clap2>(path, packed_q8)}; });
+}
 }
 
 extern "C" {
 const char *ae_last_error(void) { return last_error; }
 
-ae_status ae_model_load(const char *path, ae_model **out) {
-    if (out) *out = nullptr;
-    if (!path || !*path || !out) return error(AE_INVALID_ARGUMENT, "model path and output are required");
-    return invoke(AE_MODEL_ERROR, [&] { *out = new ae_model{std::make_shared<ae::Clap2>(path)}; });
-}
+ae_status ae_model_load(const char *path, ae_model **out) { return load_model(path, out, false); }
+
+ae_status ae_model_load_q8(const char *path, ae_model **out) { return load_model(path, out, true); }
 
 void ae_model_free(ae_model *model) { delete model; }
 size_t ae_model_dimension(const ae_model *model) { return model ? model->model->dimension() : 0; }

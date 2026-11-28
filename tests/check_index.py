@@ -9,7 +9,7 @@ import tempfile
 from fixtures import generate
 
 
-def test(executable, model):
+def test(executable, model, packed_q8=False):
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
         short = generate(folder, {"name": "a short file", "rate": 32000, "frequency": 224, "seconds": .33})
@@ -18,6 +18,8 @@ def test(executable, model):
         output = folder / "index"
         manifest.write_bytes(b"\0".join(str(path).encode() for path in (short, long, short)) + b"\0")
         command = [executable, "index", model, manifest, output, "2", "2"]
+        if packed_q8:
+            command += ["22", "q8"]
         first = json.loads(subprocess.check_output(command))
         assert (first["paths"], first["indexed"], first["resumed"], first["failed"]) == (2, 2, 0, 0)
         a = json.loads((output / "0.json").read_text())
@@ -27,7 +29,11 @@ def test(executable, model):
         assert all(math.isclose(sum(x*x for x in row["embedding"]), 1, abs_tol=1e-6) for row in (a, b))
         second = json.loads(subprocess.check_output(command))
         assert (second["indexed"], second["resumed"]) == (0, 2)
-        a["embedding"] = [None] * 224
+        if packed_q8:
+            mixed = subprocess.run(command[:-1], capture_output=True, text=True)
+            assert mixed.returncode == 1 and "weight format" in mixed.stderr
+            assert json.loads(subprocess.check_output(command))["resumed"] == 2
+        a["embedding"] = [None] * len(a["embedding"])
         (output / "0.json").write_text(json.dumps(a))
         repaired = json.loads(subprocess.check_output(command))
         assert (repaired["indexed"], repaired["resumed"]) == (1, 1)
@@ -36,4 +42,7 @@ def test(executable, model):
 
 
 if __name__ == "__main__":
-    test(*[Path(value).resolve() for value in sys.argv[1:]])
+    executable, model = (Path(value).resolve() for value in sys.argv[1:3])
+    if sys.argv[3:] not in ([], ["--q8"]):
+        raise SystemExit("usage: check_index.py AEMBED GGUF [--q8]")
+    test(executable, model, packed_q8=bool(sys.argv[3:]))

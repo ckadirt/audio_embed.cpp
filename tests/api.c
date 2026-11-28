@@ -13,6 +13,7 @@ int main(int argc, char **argv) {
     float output = 17;
     CHECK(ae_model_load(NULL, &model) == AE_INVALID_ARGUMENT && model == NULL);
     CHECK(ae_last_error()[0] != '\0');
+    CHECK(ae_model_load_q8(NULL, &model) == AE_INVALID_ARGUMENT && model == NULL);
     CHECK(ae_model_load("/audio-embed-missing-test-model", &model) == AE_MODEL_ERROR && model == NULL);
     CHECK(ae_context_create(NULL, 1, &context) == AE_INVALID_ARGUMENT && context == NULL);
     CHECK(ae_encode_pcm(NULL, &output, 1, 32000, &output, 1) == AE_INVALID_ARGUMENT && output == 17);

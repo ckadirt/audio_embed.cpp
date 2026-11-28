@@ -2,8 +2,12 @@
 // GGUF mapping and tensor validation adapted from clap.cpp, Copyright 2026 clap.cpp Authors.
 #include "checkpoint.h"
 
+#include <ggml-cpu.h>
+
+#include <cstddef>
 #include <cstdio>
 #include <stdexcept>
+#include <string_view>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
@@ -71,5 +75,52 @@ ggml_tensor *Checkpoint::tensor(const std::string &name, std::initializer_list<i
         if (weight->ne[axis] != 1) throw std::runtime_error("unexpected rank for " + name);
     }
     return weight;
+}
+
+void Checkpoint::initialize_q8(size_t matrices) {
+    const auto registry = ggml_backend_cpu_reg();
+    const auto extra = reinterpret_cast<ggml_backend_dev_get_extra_bufts_t>(
+        ggml_backend_reg_get_proc_address(registry, "ggml_backend_dev_get_extra_bufts"));
+    if (extra && ggml_cpu_has_dotprod()) {
+        auto *types = extra(ggml_backend_reg_dev_get(registry, 0));
+        for (; types && *types; ++types) {
+            if (std::string_view(ggml_backend_buft_name(*types)) == "CPU_KLEIDIAI") {
+                q8_buffer_type = *types;
+                break;
+            }
+        }
+    }
+    if (!q8_buffer_type) throw std::runtime_error("packed Q8 requires KleidiAI with Arm dot-product support");
+
+    quantized.reset(ggml_init({matrices * ggml_tensor_overhead(), nullptr, true}));
+    if (!quantized) throw std::bad_alloc();
+    quant_buffers.reserve(matrices);
+}
+
+ggml_tensor *Checkpoint::pack_q8(const ggml_tensor *weight) {
+    const int64_t columns = weight->ne[0], rows = weight->ne[1];
+    if (columns % ggml_blck_size(GGML_TYPE_Q8_0) != 0)
+        throw std::runtime_error("transformer weight columns must align to the Q8 block size");
+    auto *packed = ggml_new_tensor_2d(quantized.get(), GGML_TYPE_Q8_0, columns, rows);
+    std::vector<float> values(ggml_nelements(weight));
+    if (weight->type == GGML_TYPE_F16) {
+        ggml_fp16_to_fp32_row(static_cast<const ggml_fp16_t *>(weight->data), values.data(), values.size());
+    } else {
+        ggml_backend_tensor_get(weight, values.data(), 0, ggml_nbytes(weight));
+    }
+    std::vector<std::byte> quantized_rows(ggml_nbytes(packed));
+    const auto written = ggml_quantize_chunk(GGML_TYPE_Q8_0, values.data(), quantized_rows.data(),
+                                             0, rows, columns, nullptr);
+    if (written != quantized_rows.size()) throw std::runtime_error("unexpected Q8 weight size");
+
+    const auto bytes = ggml_backend_buft_get_alloc_size(q8_buffer_type, packed);
+    Buffer buffer(ggml_backend_buft_alloc_buffer(q8_buffer_type, bytes), ggml_backend_buffer_free);
+    if (!buffer) throw std::bad_alloc();
+    ggml_backend_buffer_set_usage(buffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    if (ggml_backend_tensor_alloc(buffer.get(), packed, ggml_backend_buffer_get_base(buffer.get())) != GGML_STATUS_SUCCESS)
+        throw std::runtime_error("could not bind Q8 transformer weight");
+    ggml_backend_tensor_set(packed, quantized_rows.data(), 0, quantized_rows.size());
+    quant_buffers.push_back(std::move(buffer));
+    return packed;
 }
 }

@@ -102,7 +102,8 @@ ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v,
 }
 }
 
-Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata("clap2.source_revision", false)) {
+Clap2::Clap2(const char *path, bool packed_q8)
+    : checkpoint(path), revision(checkpoint.metadata("clap2.source_revision", false)) {
     const auto config = nlohmann::json::parse(checkpoint.metadata("clap2.config"));
     const auto processor = nlohmann::json::parse(checkpoint.metadata("clap2.processor_config"));
     const auto &audio = config.at("audio_config");
@@ -146,6 +147,12 @@ Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata(
         return {checkpoint.tensor(name + ".weight", {in, out}),
                 bias ? checkpoint.tensor(name + ".bias", {out}) : nullptr};
     };
+    if (packed_q8) checkpoint.initialize_q8(static_cast<size_t>(depth) * 4);
+    const auto transformer_linear = [&](const std::string &name, int in, int out) {
+        auto weights = linear(name, in, out);
+        if (packed_q8) weights.weight = checkpoint.pack_q8(weights.weight);
+        return weights;
+    };
     const std::string base = "audio_model.";
     patch_embedding = linear(base + "embeddings.patch_embedding", patch * patch, width, false);
     register_token = checkpoint.tensor(base + "embeddings.register_tokens", {width, 1, 1});
@@ -158,10 +165,10 @@ Clap2::Clap2(const char *path) : checkpoint(path), revision(checkpoint.metadata(
             checkpoint.tensor(name + ".post_attention_layernorm.weight", {width}),
             checkpoint.tensor(name + ".layer_scale1.lambda1", {width}),
             checkpoint.tensor(name + ".layer_scale2.lambda1", {width}),
-            linear(name + ".self_attn.qkv_proj", width, 3 * width),
-            linear(name + ".self_attn.o_proj", width, width),
-            linear(name + ".mlp.gate_up_proj", width, 2 * intermediate),
-            linear(name + ".mlp.down_proj", intermediate, width),
+            transformer_linear(name + ".self_attn.qkv_proj", width, 3 * width),
+            transformer_linear(name + ".self_attn.o_proj", width, width),
+            transformer_linear(name + ".mlp.gate_up_proj", width, 2 * intermediate),
+            transformer_linear(name + ".mlp.down_proj", intermediate, width),
         });
     }
 
