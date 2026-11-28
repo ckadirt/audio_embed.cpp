@@ -42,7 +42,8 @@ typedef enum ae_context_flag {
     AE_FLASH_ATTENTION = 2,
     AE_FP16_MATMUL = 4,
     AE_FUSED_ROPE = 16, /* Fused axial rotation on the CPU backend. */
-    AE_SIMD_FFT = 32    /* Single-precision SIMD real FFT for log-mel features. */
+    AE_SIMD_FFT = 32,   /* Single-precision SIMD real FFT for log-mel features. */
+    AE_FUSED_SWIGLU = 64
 } ae_context_flag;
 
 typedef struct ae_timing {

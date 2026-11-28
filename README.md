@@ -63,7 +63,8 @@ The optional CPU flags form a bitmask. `1` uses the dense mel reference,
 `2` enables fused attention, `4` uses FP16 weights directly for dense matmuls,
 `16` fuses axial RoPE, and `32` uses the SIMD real FFT. The default uses
 sparse mel and reference F32 graph arithmetic. Use `22` for fused attention, direct FP16 matmul, and fused axial
-RoPE together. Flags `54` add the SIMD frontend. Flags `6` retain the
+RoPE together. Flags `54` add the SIMD frontend. Flag `64` fuses the
+SwiGLU activation, and flags `118` enable all of these optimizations. Flags `6` retain the
 earlier fast graph for comparison.
 
 [Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
@@ -128,7 +129,7 @@ same F16 or F32 GGUF. The C API exposes `ae_model_load_q8` and
 `ae_model_q8_available` for applications that choose a mode at runtime.
 
 ```sh
-LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-auto 4 1 54 auto
+LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-auto 4 1 118 auto
 ```
 
 Use flags `50` for the SIMD frontend with float32 matmuls on a baseline

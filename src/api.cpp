@@ -93,7 +93,7 @@ ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context *
 ae_status ae_context_create_with_flags(const ae_model *model, int32_t threads, uint32_t flags, ae_context **out) {
     if (out) *out = nullptr;
     constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL |
-                                 AE_FUSED_ROPE | AE_SIMD_FFT;
+                                 AE_FUSED_ROPE | AE_SIMD_FFT | AE_FUSED_SWIGLU;
     if (!model || !out || threads < 0 || threads > 64 || (flags & ~options))
         return error(AE_INVALID_ARGUMENT, "invalid context model, output, thread count or flags");
     return invoke(AE_RUNTIME_ERROR, [&] { *out = new ae_context(model->model, threads, flags); });

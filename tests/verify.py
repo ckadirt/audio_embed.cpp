@@ -44,8 +44,7 @@ def main():
         assert hashlib.file_digest(weights, "sha256").hexdigest() == manifest["gguf_sha256"]
     cases = manifest["cases"]
     actual = []
-    accelerated = []
-    fft_accelerated = []
+    accelerated = {flag: [] for flag in (22, 54, 118)}
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
         for case in cases:
@@ -54,21 +53,21 @@ def main():
             vector = json.loads(subprocess.check_output([exe, "embed", model, clip, "2"]))
             assert len(vector) == 224 and math.isclose(dot(vector, vector), 1, abs_tol=1e-5), case["name"]
             actual.append(vector)
-            fast = json.loads(subprocess.check_output([exe, "embed", model, clip, "2", "22"]))
-            assert len(fast) == 224 and math.isclose(dot(fast, fast), 1, abs_tol=1e-5), case["name"]
-            accelerated.append(fast)
-            fft_fast = json.loads(subprocess.check_output([exe, "embed", model, clip, "2", "54"]))
-            assert len(fft_fast) == 224 and math.isclose(dot(fft_fast, fft_fast), 1, abs_tol=1e-5), case["name"]
-            fft_accelerated.append(fft_fast)
+            for flags, vectors in accelerated.items():
+                fast = json.loads(subprocess.check_output([exe, "embed", model, clip, "2", str(flags)]))
+                assert len(fast) == 224 and math.isclose(dot(fast, fast), 1, abs_tol=1e-5), case["name"]
+                vectors.append(fast)
         bad = folder / "bad.gguf"
         bad.write_bytes(b"this file is an invalid GGUF header and contains no tensors")
         failed = subprocess.run([exe, "embed", bad, clip], capture_output=True)
         assert failed.returncode == 1 and b"GGUF" in failed.stderr
 
-    check_vectors(cases, actual, accelerated)
-    fft_cosine = min(dot(a, b) for a, b in zip(accelerated, fft_accelerated, strict=True))
-    assert fft_cosine >= .99999, fft_cosine
-    print(f"SIMD frontend min cosine against the reference frontend {fft_cosine:.6f}")
+    check_vectors(cases, actual, accelerated[22])
+    for flags in (54, 118):
+        cosine = min(dot(a, b) for a, b in zip(accelerated[22], accelerated[flags], strict=True))
+        assert cosine >= .99999, (flags, cosine)
+        print(f"Flags {flags} minimum cosine against flags 22 {cosine:.6f}")
+
 
 if __name__ == "__main__":
     main()

@@ -316,8 +316,9 @@ std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags) cons
 
         auto *gu = g.linear(rms(g, x, layer.post_norm, epsilon), layer.gate_up);
         // The published Transformers GGUF stores the gate before the value.
-        y = ggml_mul(c, ggml_silu(c, g.slice(gu, 0, intermediate)), g.slice(gu, intermediate, intermediate));
-        y = g.linear(y, layer.down);
+        auto *activated = flags & AE_FUSED_SWIGLU ? ggml_swiglu(c, gu) :
+            ggml_mul(c, ggml_silu(c, g.slice(gu, 0, intermediate)), g.slice(gu, intermediate, intermediate));
+        y = g.linear(activated, layer.down);
         x = ggml_add(c, x, ggml_mul(c, y, g.weight(layer.mlp_scale)));
     }
 
