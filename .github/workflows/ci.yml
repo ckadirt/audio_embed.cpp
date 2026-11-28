@@ -46,8 +46,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   android:
+    strategy:
+      matrix:
+        include:
+          - package: audio_embed-android-arm64
+            arm_arch: ''
+            tiled_matmul: 'OFF'
+          - package: audio_embed-android-arm64-armv82
+            arm_arch: armv8.2-a+fp16+dotprod
+            tiled_matmul: 'ON'
     runs-on: ubuntu-24.04
     env:
+      PACKAGE_NAME: ${{ matrix.package }}
+      ARM_ARCH: ${{ matrix.arm_arch }}
+      TILED_MATMUL: ${{ matrix.tiled_matmul }}
       NDK_VERSION: 27.0.12077973
     steps:
       - uses: actions/checkout@v6
@@ -61,17 +73,18 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
-            -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+            -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH="$ARM_ARCH" -DGGML_LLAMAFILE="$TILED_MATMUL"
           cmake --build build-android --parallel 3
       - name: Package Android binaries
         run: |
           cmake --install build-android --prefix package --strip
           cp LICENSE NOTICE README.md package/
-          tar -czf audio_embed-android-arm64.tar.gz -C package .
+          tar -czf "$PACKAGE_NAME.tar.gz" -C package .
       - uses: actions/upload-artifact@v7
         with:
-          name: audio_embed-android-arm64
-          path: audio_embed-android-arm64.tar.gz
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}.tar.gz
           if-no-files-found: error
           compression-level: 0
 

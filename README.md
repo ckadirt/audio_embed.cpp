@@ -79,6 +79,11 @@ python3 tests/verify_variants.py build/aembed /path/to/stock/clap weights
 
 ## Android
 
+The optional `audio_embed-android-arm64-armv82` package uses the tiled
+ggml CPU matmul kernel. It requires Armv8.2-A with FP16 vector arithmetic
+and dot-product support. The Android arm64 package supports the baseline
+Arm64 ISA.
+
 ```sh
 ndk="$ANDROID_HOME/ndk/27.0.12077973"
 cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
@@ -91,6 +96,10 @@ adb shell mkdir -p /data/local/tmp/aembed
 adb push build-android/aembed build-android/libaudio_embed.so weights/clap2-xxs.gguf example.flac /data/local/tmp/aembed/
 adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-xxs.gguf example.flac 12 4 22'
 ```
+
+To build the Armv8.2-A package from the command line, add
+`-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod -DGGML_LLAMAFILE=ON`
+to the Android CMake command.
 
 Run the generated-fixture parity suite on a connected device with
 `python3 tests/android_smoke.py build-android weights/clap2-xxs.gguf`.
