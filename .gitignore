@@ -1,0 +1,4 @@
+/build*/
+/weights/
+/results/
+__pycache__/

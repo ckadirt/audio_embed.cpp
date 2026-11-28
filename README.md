@@ -1,0 +1,90 @@
+# audio_embed.cpp
+
+A C++20 audio embedding prototype for LAION CLAP2 XXS. It reads the
+published float GGUF, maps its weights once, and produces normalized
+224-dimensional audio vectors from mono PCM through a small C ABI.
+The CPU build covers Linux, macOS, and Android arm64.
+
+## Build
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Set `AE_BUILD_TOOLS=OFF` and `BUILD_TESTING=OFF` for a library-only build.
+The API is in [include/audio_embed.h](include/audio_embed.h).
+
+## Run and verify
+
+```sh
+mkdir -p weights
+model_url=$(python3 -c 'import json; print(json.load(open("tests/golden.json"))["gguf_url"])')
+curl -fLsS "$model_url" -o weights/clap2-xxs.gguf
+build/aembed embed weights/clap2-xxs.gguf example.flac
+build/aembed bench weights/clap2-xxs.gguf example.flac 12 4
+build/ae_api_test weights/clap2-xxs.gguf
+python3 tests/verify.py build/aembed weights/clap2-xxs.gguf
+python3 tests/check_index.py build/aembed weights/clap2-xxs.gguf
+```
+
+The benchmark loads the model and decodes one clip before warmup. Warm
+latency includes resampling, feature extraction, and graph inference.
+The CLI reports model load, decode, warmup, p50, p95, last-clip stage times,
+and peak process RSS separately. `embed` and `bench` use the first
+30 seconds at most.
+
+The optional prototype flags form a bitmask. `1` uses the dense mel reference,
+`2` enables fused attention, and `4` uses FP16 weights directly for dense
+matmuls. The default uses sparse mel and reference F32 graph arithmetic.
+Use `6` to test both experimental graph paths together.
+
+[Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
+and OpenCLIP reference. The fixtures are generated tones. To regenerate the
+vectors, run `tests/make_goldens.py` in Python with OpenCLIP 4.2.2 and supply
+the pinned stock `clap` executable, the GGUF, and the pinned OpenCLIP model
+directory. Python serves the development tests and reference generation.
+
+## Android
+
+```sh
+ndk="$ANDROID_HOME/ndk/27.0.12077973"
+cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+  -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+cmake --build build-android --parallel
+adb shell mkdir -p /data/local/tmp/aembed
+adb push build-android/aembed build-android/libaudio_embed.so weights/clap2-xxs.gguf example.flac /data/local/tmp/aembed/
+adb shell 'cd /data/local/tmp/aembed && LD_LIBRARY_PATH=. ./aembed bench clap2-xxs.gguf example.flac 12 4 6'
+```
+
+For benchmarking a handset that reports FP16 and dot-product support, the
+device-specific build can use `-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod`.
+
+### Index a library
+
+Create a NUL-separated manifest on the device and pass it to the native CLI.
+Use a dedicated output directory. Each track yields one JSON record with its
+sample offsets and pooled vector. A rerun using the same manifest, model and
+kernel flags reuses completed records whose source stamps and vectors pass
+validation. Interrupting the process keeps completed rows available for resume.
+
+```sh
+adb shell 'cd /data/local/tmp/aembed &&
+  find /sdcard/Music -type f \( -iname "*.flac" -o -iname "*.mp3" -o -iname "*.wav" -o -iname "*.m4a" \) -print0 > tracks.nul &&
+  LD_LIBRARY_PATH=. ./aembed index clap2-xxs.gguf tracks.nul index 2 2 6'
+```
+
+The indexer samples three 10-second excerpts at 10%, 50%, and 90% of the
+available start interval, then L2-normalizes their mean. Songs of at most ten
+seconds use one clip. A failed excerpt fails the track and leaves it eligible
+for retry. The producer reads bounded excerpts through miniaudio for FLAC, MP3,
+and WAV. On Android, other supported formats such as AAC in M4A use the
+platform decoder. CPU contexts share one mapped checkpoint and a bounded queue
+keeps decoding ahead of inference. The final JSON summary reports elapsed
+wall time, exact distinct manifest paths, results written, reused records,
+failures, and peak process RSS.

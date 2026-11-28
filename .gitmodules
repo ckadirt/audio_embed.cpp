@@ -1,0 +1,9 @@
+[submodule "thirdparty/ggml"]
+	path = thirdparty/ggml
+	url = https://github.com/ggml-org/ggml.git
+[submodule "thirdparty/json"]
+	path = thirdparty/json
+	url = https://github.com/nlohmann/json.git
+[submodule "thirdparty/miniaudio"]
+	path = thirdparty/miniaudio
+	url = https://github.com/mackron/miniaudio.git

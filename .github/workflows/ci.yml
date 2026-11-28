@@ -1,0 +1,44 @@
+name: Build and parity
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF
+      - run: cmake --build build --parallel 3
+      - run: ctest --test-dir build --output-on-failure
+      - run: |
+          model_url=$(python -c 'import json; print(json.load(open("tests/golden.json"))["gguf_url"])')
+          curl -fLsS --retry 3 "$model_url" -o "$RUNNER_TEMP/clap2-xxs.gguf"
+          build/ae_api_test "$RUNNER_TEMP/clap2-xxs.gguf"
+          python tests/verify.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
+          python tests/check_index.py build/aembed "$RUNNER_TEMP/clap2-xxs.gguf"
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - run: sdkmanager 'ndk;27.0.12077973'
+      - run: |
+          cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+          cmake --build build-android --parallel 3
