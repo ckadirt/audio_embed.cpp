@@ -24,6 +24,7 @@ public:
     explicit Checkpoint(const char *path);
     std::string metadata(const char *key, bool required = true) const;
     ggml_tensor *tensor(const std::string &name, std::initializer_list<int64_t> dims) const;
+    static bool q8_available();
     void initialize_q8(size_t matrices);
     ggml_tensor *pack_q8(const ggml_tensor *weight);
 

@@ -3,6 +3,7 @@
 #include "audio.h"
 
 #include "miniaudio_config.h"
+#include "pffft.h"
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,22 @@ void fft(std::vector<std::complex<double>> &values) {
                 values[i + j + len / 2] = u - v;
             }
         }
+    }
+}
+
+void real_fft_power(RealFftScratch &scratch, std::span<float, RealFftScratch::size / 2 + 1> power) {
+    static const std::unique_ptr<PFFFT_Setup, decltype(&pffft_destroy_setup)> setup(
+        pffft_new_setup(RealFftScratch::size, PFFFT_REAL), pffft_destroy_setup);
+    if (!setup) throw std::bad_alloc();
+    pffft_transform_ordered(setup.get(), scratch.input.data(), scratch.output.data(), scratch.work.data(),
+                            PFFFT_FORWARD);
+    const auto &out = scratch.output;
+    // For ordered real FFTs, PFFFT puts real DC and Nyquist in the first pair.
+    power.front() = out[0] * out[0];
+    power.back() = out[1] * out[1];
+    for (size_t k = 1; k + 1 < power.size(); ++k) {
+        const float real = out[2 * k], imag = out[2 * k + 1];
+        power[k] = real * real + imag * imag;
     }
 }
 

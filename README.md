@@ -30,7 +30,7 @@ repositories pinned in [the checkpoint manifest](tests/variants.json).
 ## Build
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
@@ -61,9 +61,10 @@ and peak process RSS separately. `embed` and `bench` use the first
 
 The optional CPU flags form a bitmask. `1` uses the dense mel reference,
 `2` enables fused attention, `4` uses FP16 weights directly for dense matmuls,
-and `16` fuses axial RoPE. The default uses sparse mel and reference F32 graph
-arithmetic. Use `22` for fused attention, direct FP16 matmul, and fused axial
-RoPE together. Flags `6` retain the earlier fast graph for comparison.
+`16` fuses axial RoPE, and `32` uses the SIMD real FFT. The default uses
+sparse mel and reference F32 graph arithmetic. Use `22` for fused attention, direct FP16 matmul, and fused axial
+RoPE together. Flags `54` add the SIMD frontend. Flags `6` retain the
+earlier fast graph for comparison.
 
 [Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
 and OpenCLIP reference. The fixtures are generated tones. To regenerate the
@@ -82,8 +83,8 @@ python3 tests/verify_variants.py build/aembed /path/to/stock/clap weights
 The optional `audio_embed-android-arm64-armv82` package uses the tiled
 ggml CPU matmul kernel and optionally packs Q8 weights with KleidiAI. It
 requires Armv8.2-A with FP16 vector arithmetic
-and dot-product support. The Android arm64 package supports the baseline
-Arm64 ISA.
+and dot-product support. The Android arm64 package supports
+the baseline Arm64 ISA and detects dot-product support at runtime.
 
 ```sh
 ndk="$ANDROID_HOME/ndk/27.0.12077973"
@@ -119,15 +120,19 @@ adb shell 'cd /data/local/tmp/aembed &&
   LD_LIBRARY_PATH=. ./aembed index clap2-xxs.gguf tracks.nul index 2 2 22'
 ```
 
-The Armv8.2-A package accepts a trailing `q8` on `embed`, `bench`, or
-`index`. It packs the transformer's linear weights once on model load and
-shares them between workers. Supply the same F16 or F32 GGUF. The other
-tensors keep their checkpoint precision. The C API exposes this mode via
-`ae_model_load_q8`.
+Both Android Arm64 packages accept a trailing `q8` or `auto` on `embed`,
+`bench`, or `index`. Packed Q8 requires Arm dot-product support. In `auto`
+mode the CLI loads packed Q8 when it is available and float weights on other
+CPUs. Q8 packing happens once at load and is shared between workers. Use the
+same F16 or F32 GGUF. The C API exposes `ae_model_load_q8` and
+`ae_model_q8_available` for applications that choose a mode at runtime.
 
 ```sh
-LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-q8 4 1 22 q8
+LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-auto 4 1 54 auto
 ```
+
+Use flags `50` for the SIMD frontend with float32 matmuls on a baseline
+Arm64 build. The `auto` weight selection also works with these flags.
 
 The indexer samples three 10-second excerpts at 10%, 50%, and 90% of the
 available start interval, then L2-normalizes their mean. Songs of at most ten

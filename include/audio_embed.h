@@ -30,6 +30,8 @@ AE_API ae_status ae_model_load(const char *path, ae_model **out);
 /* Pack the transformer's linear weights as Q8 on load. Requires the Arm
  * KleidiAI dot-product backend and uses the same float GGUF file. */
 AE_API ae_status ae_model_load_q8(const char *path, ae_model **out);
+/* Nonzero when the build has KleidiAI and the current CPU supports packed Q8. */
+AE_API int ae_model_q8_available(void);
 AE_API void ae_model_free(ae_model *model);
 AE_API size_t ae_model_dimension(const ae_model *model);
 /* Borrowed until the model handle is freed. Empty if the checkpoint omits it. */
@@ -39,7 +41,8 @@ typedef enum ae_context_flag {
     AE_REFERENCE_FRONTEND = 1,
     AE_FLASH_ATTENTION = 2,
     AE_FP16_MATMUL = 4,
-    AE_FUSED_ROPE = 16 /* Fused axial rotation on the CPU backend. */
+    AE_FUSED_ROPE = 16, /* Fused axial rotation on the CPU backend. */
+    AE_SIMD_FFT = 32    /* Single-precision SIMD real FFT for log-mel features. */
 } ae_context_flag;
 
 typedef struct ae_timing {

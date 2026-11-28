@@ -14,9 +14,14 @@ function(ae_add_ggml)
 endfunction()
 ae_add_ggml()
 
+add_library(ae_pffft STATIC thirdparty/pffft/src/pffft.c thirdparty/pffft/src/pffft_common.c)
+target_include_directories(ae_pffft PUBLIC thirdparty/pffft/include/pffft)
+set_target_properties(ae_pffft PROPERTIES C_VISIBILITY_PRESET hidden)
+
 add_library(ae_audio STATIC src/audio.cpp src/miniaudio.cpp)
 target_compile_features(ae_audio PUBLIC cxx_std_20)
 target_include_directories(ae_audio PRIVATE thirdparty/miniaudio)
+target_link_libraries(ae_audio PRIVATE ae_pffft)
 set_target_properties(ae_audio PROPERTIES CXX_VISIBILITY_PRESET hidden)
 
 set(AE_MODEL_SOURCES src/checkpoint.cpp src/clap2.cpp src/graph.cpp)
@@ -33,6 +38,8 @@ endif()
 target_compile_options(audio_embed PRIVATE -Wall -Wextra -Wpedantic)
 install(TARGETS audio_embed LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 install(FILES include/audio_embed.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES thirdparty/pffft/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/audio_embed/licenses"
+        RENAME PFFFT-LICENSE.txt)
 
 if(AE_BUILD_TOOLS)
     add_executable(aembed tools/aembed.cpp tools/decoder.cpp tools/index.cpp)

@@ -4,3 +4,6 @@ The CLAP2 forward pass, audio preprocessing, and ggml execution code were
 adapted from gorse-io/clap.cpp at 416b3b8917b0b6e67955edabed5cc315676a2bfd.
 Copyright 2026 clap.cpp Authors. Licensed under the Apache License 2.0.
 https://github.com/gorse-io/clap.cpp
+
+The optional SIMD audio frontend uses PFFFT by Julien Pommier and contributors.
+Its license is in thirdparty/pffft/LICENSE.txt and is included in binary distributions.

@@ -14,10 +14,11 @@ class Clap2 {
 
 public:
     explicit Clap2(const char *path, bool packed_q8 = false);
+    static bool q8_available() { return Checkpoint::q8_available(); }
     static constexpr unsigned sample_rate = 32000;
     size_t dimension() const { return shape.projection; }
     const std::string revision;
-    const Patches &preprocess(std::span<const float> pcm, FrontendScratch &scratch, bool reference) const;
+    const Patches &preprocess(std::span<const float> pcm, FrontendScratch &scratch, uint32_t flags) const;
     std::unique_ptr<Graph> build(const Patches &patches, uint32_t flags) const;
 
 private:

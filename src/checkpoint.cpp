@@ -4,6 +4,11 @@
 
 #include <ggml-cpu.h>
 
+#if defined(__aarch64__) && defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+
 #include <cstddef>
 #include <cstdio>
 #include <stdexcept>
@@ -77,19 +82,40 @@ ggml_tensor *Checkpoint::tensor(const std::string &name, std::initializer_list<i
     return weight;
 }
 
-void Checkpoint::initialize_q8(size_t matrices) {
+namespace {
+// KleidiAI's microkernels have their own ISA targets, independent of the
+// generic ggml CPU build. Query the CPU that will actually run them.
+bool runtime_dotprod() {
+#if defined(__aarch64__) && defined(__linux__)
+    return (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+#else
+    return ggml_cpu_has_dotprod() != 0;
+#endif
+}
+
+ggml_backend_buffer_type_t packed_weight_buffer() {
+    if (!runtime_dotprod()) return nullptr;
     const auto registry = ggml_backend_cpu_reg();
     const auto extra = reinterpret_cast<ggml_backend_dev_get_extra_bufts_t>(
         ggml_backend_reg_get_proc_address(registry, "ggml_backend_dev_get_extra_bufts"));
-    if (extra && ggml_cpu_has_dotprod()) {
+    if (extra) {
         auto *types = extra(ggml_backend_reg_dev_get(registry, 0));
         for (; types && *types; ++types) {
             if (std::string_view(ggml_backend_buft_name(*types)) == "CPU_KLEIDIAI") {
-                q8_buffer_type = *types;
-                break;
+                return *types;
             }
         }
     }
+    return nullptr;
+}
+}
+
+bool Checkpoint::q8_available() {
+    return packed_weight_buffer() != nullptr;
+}
+
+void Checkpoint::initialize_q8(size_t matrices) {
+    q8_buffer_type = packed_weight_buffer();
     if (!q8_buffer_type) throw std::runtime_error("packed Q8 requires KleidiAI with Arm dot-product support");
 
     quantized.reset(ggml_init({matrices * ggml_tensor_overhead(), nullptr, true}));

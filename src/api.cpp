@@ -77,6 +77,11 @@ ae_status ae_model_load(const char *path, ae_model **out) { return load_model(pa
 
 ae_status ae_model_load_q8(const char *path, ae_model **out) { return load_model(path, out, true); }
 
+int ae_model_q8_available(void) {
+    try { return ae::Clap2::q8_available(); }
+    catch (...) { return 0; }
+}
+
 void ae_model_free(ae_model *model) { delete model; }
 size_t ae_model_dimension(const ae_model *model) { return model ? model->model->dimension() : 0; }
 const char *ae_model_revision(const ae_model *model) { return model ? model->model->revision.c_str() : ""; }
@@ -88,7 +93,7 @@ ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context *
 ae_status ae_context_create_with_flags(const ae_model *model, int32_t threads, uint32_t flags, ae_context **out) {
     if (out) *out = nullptr;
     constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL |
-                                 AE_FUSED_ROPE;
+                                 AE_FUSED_ROPE | AE_SIMD_FFT;
     if (!model || !out || threads < 0 || threads > 64 || (flags & ~options))
         return error(AE_INVALID_ARGUMENT, "invalid context model, output, thread count or flags");
     return invoke(AE_RUNTIME_ERROR, [&] { *out = new ae_context(model->model, threads, flags); });
@@ -117,7 +122,7 @@ ae_status ae_encode_pcm(ae_context *context, const float *pcm, size_t samples,
         }
         const auto frontend_started = Clock::now();
         const auto &patches = context->model->preprocess(input, context->scratch,
-                                                         context->flags & AE_REFERENCE_FRONTEND);
+                                                         context->flags);
         const auto setup_started = Clock::now();
         if (!context->graph || context->rows != patches.rows) {
             context->graph.reset();

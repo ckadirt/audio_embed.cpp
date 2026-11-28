@@ -213,13 +213,18 @@ void Clap2::build_frontend(float fmin, float fmax) {
     }
 }
 
-const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &scratch, bool reference) const {
+const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &scratch, uint32_t flags) const {
+    const bool reference = flags & AE_REFERENCE_FRONTEND;
     auto &padded = scratch.padded_pcm;
     if (pcm.size() < nfft) {
         padded.assign(pcm.begin(), pcm.end());
         padded.resize(nfft, 0.f);
         pcm = padded;
     }
+    // Ordinary PCM keeps both the float FFT and its squared magnitude in
+    // range. Preserve the double-precision path for unusually large inputs.
+    const bool simd_fft = (flags & AE_SIMD_FFT) &&
+        std::all_of(pcm.begin(), pcm.end(), [](float value) { return std::abs(value) <= 1.e15f; });
     const int samples = static_cast<int>(pcm.size()), frames = samples / hop + 1;
     constexpr int freqs = nfft / 2 + 1;
     auto &mel = scratch.mel;
@@ -227,19 +232,33 @@ const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &sc
     std::array<float, freqs> power;
 
     auto &spectrum = scratch.spectrum;
-    spectrum.resize(nfft);
+    if (!simd_fft) spectrum.resize(nfft);
     for (int t = 0; t < frames; ++t) {
-        for (int i = 0; i < nfft; ++i) {
-            int index = t * hop + i - nfft / 2;
-            if (index < 0) index = -index;
-            if (index >= samples) index = 2 * samples - 2 - index;
-            spectrum[i] = pcm[index] * window[i];
-        }
-        fft(spectrum);
-        for (int f = 0; f < freqs; ++f) {
-            const float re = float(spectrum[f].real()), im = float(spectrum[f].imag());
-            const float magnitude = std::sqrt(re * re + im * im);
-            power[f] = magnitude * magnitude;
+        const int start = t * hop - nfft / 2;
+        const auto window_frame = [&](auto &output) {
+            if (start >= 0 && start <= samples - nfft) {
+                for (int i = 0; i < nfft; ++i)
+                    output[i] = pcm[start + i] * window[i];
+                return;
+            }
+            for (int i = 0; i < nfft; ++i) {
+                int index = start + i;
+                if (index < 0) index = -index;
+                if (index >= samples) index = 2 * samples - 2 - index;
+                output[i] = pcm[index] * window[i];
+            }
+        };
+        if (simd_fft) {
+            window_frame(scratch.real_fft.input);
+            real_fft_power(scratch.real_fft, power);
+        } else {
+            window_frame(spectrum);
+            fft(spectrum);
+            for (int f = 0; f < freqs; ++f) {
+                const float re = float(spectrum[f].real()), im = float(spectrum[f].imag());
+                const float magnitude = std::sqrt(re * re + im * im);
+                power[f] = magnitude * magnitude;
+            }
         }
         for (int b = 0; b < bins; ++b) {
             float sum = 0;

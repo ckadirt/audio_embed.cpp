@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
+          submodules: true
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -52,7 +52,7 @@ jobs:
           - package: audio_embed-android-arm64
             arm_arch: ''
             tiled_matmul: 'OFF'
-            kleidiai: 'OFF'
+            kleidiai: 'ON'
           - package: audio_embed-android-arm64-armv82
             arm_arch: armv8.2-a+fp16+dotprod
             tiled_matmul: 'ON'
@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
+          submodules: true
       - name: Install Android NDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
