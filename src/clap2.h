@@ -19,7 +19,7 @@ public:
     size_t dimension() const { return shape.projection; }
     const std::string revision;
     const Patches &preprocess(std::span<const float> pcm, FrontendScratch &scratch, uint32_t flags) const;
-    std::unique_ptr<Graph> build(const Patches &patches, uint32_t flags) const;
+    std::unique_ptr<Graph> build(const Patches &patches, uint32_t flags, int threads = 1) const;
 
 private:
     struct Layer {

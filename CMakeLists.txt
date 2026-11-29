@@ -24,7 +24,7 @@ target_include_directories(ae_audio PRIVATE thirdparty/miniaudio)
 target_link_libraries(ae_audio PRIVATE ae_pffft)
 set_target_properties(ae_audio PROPERTIES CXX_VISIBILITY_PRESET hidden)
 
-set(AE_MODEL_SOURCES src/checkpoint.cpp src/clap2.cpp src/graph.cpp)
+set(AE_MODEL_SOURCES src/checkpoint.cpp src/clap2.cpp src/graph.cpp src/attention_cpu.cpp)
 add_library(audio_embed SHARED src/api.cpp ${AE_MODEL_SOURCES})
 target_compile_features(audio_embed PRIVATE cxx_std_20)
 target_include_directories(audio_embed PUBLIC include)

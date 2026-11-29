@@ -17,11 +17,12 @@ struct ae_model {
 
 struct ae_context {
     ae_context(std::shared_ptr<const ae::Clap2> model, int threads, uint32_t options)
-        : model(std::move(model)), embedding(this->model->dimension()), flags(options) {
+        : model(std::move(model)), embedding(this->model->dimension()),
+          threads(threads ? threads : static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u))),
+          flags(options) {
         if (!backend) throw std::runtime_error("could not start ggml CPU backend");
         if (!arena) throw std::bad_alloc();
-        ggml_backend_cpu_set_n_threads(backend.get(), threads ? threads :
-            static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u)));
+        ggml_backend_cpu_set_n_threads(backend.get(), this->threads);
     }
 
     std::shared_ptr<const ae::Clap2> model;
@@ -32,6 +33,7 @@ struct ae_context {
     ae::FrontendScratch scratch;
     std::vector<float> embedding;
     int rows = 0;
+    const int threads;
     const uint32_t flags;
     ae_timing timing{};
 };
@@ -93,7 +95,7 @@ ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context *
 ae_status ae_context_create_with_flags(const ae_model *model, int32_t threads, uint32_t flags, ae_context **out) {
     if (out) *out = nullptr;
     constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL |
-                                 AE_FUSED_ROPE | AE_SIMD_FFT | AE_FUSED_SWIGLU;
+                                 AE_FUSED_ROPE | AE_SIMD_FFT | AE_FUSED_SWIGLU | AE_ARM_DOT_ATTENTION;
     if (!model || !out || threads < 0 || threads > 64 || (flags & ~options))
         return error(AE_INVALID_ARGUMENT, "invalid context model, output, thread count or flags");
     return invoke(AE_RUNTIME_ERROR, [&] { *out = new ae_context(model->model, threads, flags); });
@@ -126,7 +128,7 @@ ae_status ae_encode_pcm(ae_context *context, const float *pcm, size_t samples,
         const auto setup_started = Clock::now();
         if (!context->graph || context->rows != patches.rows) {
             context->graph.reset();
-            auto graph = context->model->build(patches, context->flags);
+            auto graph = context->model->build(patches, context->flags, context->threads);
             if (!graph->allocate(context->arena.get())) throw std::bad_alloc();
             context->rows = patches.rows;
             context->graph = std::move(graph);

@@ -1,9 +1,12 @@
 #pragma once
 
+#include "attention_cpu.h"
+
 #include <ggml-alloc.h>
 #include <ggml-backend.h>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +31,7 @@ public:
     void execute(ggml_backend_t backend, std::span<const float> patches, std::span<float> result);
 
     ggml_tensor *patch_input = nullptr;
+    std::optional<ArmAttention> arm_attention;
 
 private:
     const bool fp16_matmul;

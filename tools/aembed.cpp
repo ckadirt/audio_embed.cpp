@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
             return ae::tools::index_tracks(argv[2], argv[3], argv[4],
                 argc > 5 ? number(argv[5], 1, 4) : 2,
                 argc > 6 ? number(argv[6], 1, 16) : 2,
-                argc > 7 ? number(argv[7], 0, 127) : 0,
+                argc > 7 ? number(argv[7], 0, 255) : 0,
                 argc > 8 && packed_q8(argv[8]));
         }
         if (argc < 4 || argc > 8) {
@@ -98,7 +98,7 @@ int main(int argc, char **argv) {
         const int repeats = bench && argc > 4 ? number(argv[4], 1, 10000) : 1;
         const int thread_arg = bench ? 5 : 4;
         const int threads = argc > thread_arg ? number(argv[thread_arg], 0, 64) : 0;
-        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 127) : 0;
+        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 255) : 0;
         const auto load_started = Clock::now();
         ae_model *loaded = nullptr;
         const bool use_q8 = argc > thread_arg + 2 && packed_q8(argv[thread_arg + 2]);

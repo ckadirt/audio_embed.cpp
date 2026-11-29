@@ -81,7 +81,7 @@ ggml_tensor *rotate(Graph &g, ggml_tensor *qkv, int first, int width, int heads,
     return ggml_reshape_2d(c, ggml_concat(c, a, b, 0), width, tokens);
 }
 
-ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v, int heads, bool flash) {
+ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v, int heads, bool flash, ArmAttention *arm = nullptr) {
     auto *c = g.ctx();
     const int width = q->ne[0], dim = width / heads, nq = q->ne[1], nk = k->ne[1];
     q = ggml_permute(c, ggml_reshape_3d(c, q, dim, heads, nq), 0, 2, 1, 3);
@@ -91,6 +91,10 @@ ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v,
     if (flash) {
         k = ggml_cast(c, k, GGML_TYPE_F16);
         v = ggml_cast(c, ggml_permute(c, v, 0, 2, 1, 3), GGML_TYPE_F16);
+        if (arm) {
+            if (auto *out = arm->append(c, q, k, v))
+                return ggml_reshape_2d(c, out, width, nq);
+        }
         auto *out = ggml_flash_attn_ext(c, q, k, v, nullptr, scale, 0, 0);
         ggml_prec_set_acc(out, GGML_PREC_F32);
         return ggml_reshape_2d(c, out, width, nq);
@@ -293,13 +297,16 @@ const Patches &Clap2::preprocess(std::span<const float> pcm, FrontendScratch &sc
     return result;
 }
 
-std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags) const {
+std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags, int threads) const {
     const bool flash = flags & AE_FLASH_ATTENTION;
     const bool fused = flags & AE_FUSED_ROPE;
     auto graph = std::make_unique<Graph>(flags & AE_FP16_MATMUL);
     auto &g = *graph;
     auto *c = g.ctx();
     const int width = shape.width, heads = shape.heads, intermediate = shape.intermediate;
+    if (flash && (flags & AE_ARM_DOT_ATTENTION))
+        g.arm_attention.emplace(width / heads, patches.rows + 1, std::min(heads, threads));
+    auto *arm = g.arm_attention ? &*g.arm_attention : nullptr;
     g.patch_input = ggml_new_tensor_2d(c, GGML_TYPE_F32, patches.columns, patches.rows);
     ggml_set_input(g.patch_input);
     auto *x = g.linear(g.patch_input, patch_embedding);
@@ -311,7 +318,7 @@ std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags) cons
         auto *q = rotate(g, qkv, 0, width, heads, rope, fused);
         auto *k = rotate(g, qkv, width, width, heads, rope, fused);
         auto *v = g.slice(qkv, 2 * width, width);
-        auto *y = g.linear(attention(g, q, k, v, heads, flash), layer.attention_output);
+        auto *y = g.linear(attention(g, q, k, v, heads, flash, arm), layer.attention_output);
         x = ggml_add(c, x, ggml_mul(c, y, g.weight(layer.attention_scale)));
 
         auto *gu = g.linear(rms(g, x, layer.post_norm, epsilon), layer.gate_up);

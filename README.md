@@ -67,6 +67,13 @@ RoPE together. Flags `54` add the SIMD frontend. Flag `64` fuses the
 SwiGLU activation, and flags `118` enable all of these optimizations. Flags `6` retain the
 earlier fast graph for comparison.
 
+Flag `128` selects the optional Arm dot-product self-attention kernel when
+combined with flag `2`. Use `246` to combine it with the optimizations in
+`118`. The kernel attends to every patch using int8 queries, keys, and
+values, with a fused 16-bit softmax. On Android and Linux Arm64 it checks for
+dot-product support at runtime. Other CPUs, short clips, and the CLAP2
+pooling layer use ggml attention.
+
 [Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
 and OpenCLIP reference. The fixtures are generated tones. To regenerate the
 vectors, run `tests/make_goldens.py` in Python with OpenCLIP 4.2.2 and supply

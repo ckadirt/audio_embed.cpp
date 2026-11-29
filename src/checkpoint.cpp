@@ -2,12 +2,7 @@
 // GGUF mapping and tensor validation adapted from clap.cpp, Copyright 2026 clap.cpp Authors.
 #include "checkpoint.h"
 
-#include <ggml-cpu.h>
-
-#if defined(__aarch64__) && defined(__linux__)
-#include <asm/hwcap.h>
-#include <sys/auxv.h>
-#endif
+#include "cpu_features.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -83,16 +78,6 @@ ggml_tensor *Checkpoint::tensor(const std::string &name, std::initializer_list<i
 }
 
 namespace {
-// KleidiAI's microkernels have their own ISA targets, independent of the
-// generic ggml CPU build. Query the CPU that will actually run them.
-bool runtime_dotprod() {
-#if defined(__aarch64__) && defined(__linux__)
-    return (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
-#else
-    return ggml_cpu_has_dotprod() != 0;
-#endif
-}
-
 ggml_backend_buffer_type_t packed_weight_buffer() {
     if (!runtime_dotprod()) return nullptr;
     const auto registry = ggml_backend_cpu_reg();
