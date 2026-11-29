@@ -81,12 +81,38 @@ ggml_tensor *rotate(Graph &g, ggml_tensor *qkv, int first, int width, int heads,
     return ggml_reshape_2d(c, ggml_concat(c, a, b, 0), width, tokens);
 }
 
-ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v, int heads, bool flash, ArmAttention *arm = nullptr) {
+void scaled_residual(ggml_tensor *out, const ggml_tensor *before, const ggml_tensor *branch,
+                     const ggml_tensor *scale, int thread, int threads, void *) {
+    const int64_t cols = before->ne[0];
+    const auto *x = static_cast<const float *>(before->data);
+    const auto *y = static_cast<const float *>(branch->data);
+    const auto *s = static_cast<const float *>(scale->data);
+    auto *dst = static_cast<float *>(out->data);
+    for (int64_t row = thread; row < before->ne[1]; row += threads) {
+        const int64_t start = row * cols;
+        for (int64_t d = 0; d < cols; ++d) {
+            const float weighted = y[start + d] * s[d];
+            dst[start + d] = x[start + d] + weighted;
+        }
+    }
+}
+
+ggml_tensor *residual(Graph &g, ggml_tensor *x, ggml_tensor *y, ggml_tensor *scale, bool fused) {
+    if (fused) return ggml_map_custom3(g.ctx(), x, y, g.weight(scale), scaled_residual, GGML_N_TASKS_MAX, nullptr);
+    return ggml_add(g.ctx(), x, ggml_mul(g.ctx(), y, g.weight(scale)));
+}
+
+ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v, int heads, bool flash,
+                       ArmAttention *arm = nullptr, bool direct = false) {
     auto *c = g.ctx();
     const int width = q->ne[0], dim = width / heads, nq = q->ne[1], nk = k->ne[1];
     q = ggml_permute(c, ggml_reshape_3d(c, q, dim, heads, nq), 0, 2, 1, 3);
     k = ggml_permute(c, ggml_reshape_3d(c, k, dim, heads, nk), 0, 2, 1, 3);
-    v = ggml_reshape_3d(c, v, dim, heads, nk);
+    v = ggml_view_3d(c, v, dim, heads, nk, dim * v->nb[0], v->nb[1], 0);
+    if (arm && direct) {
+        if (auto *out = arm->append(c, q, k, ggml_permute(c, v, 0, 2, 1, 3)))
+            return ggml_reshape_2d(c, out, width, nq);
+    }
     const float scale = 1.f / std::sqrt(float(dim));
     if (flash) {
         k = ggml_cast(c, k, GGML_TYPE_F16);
@@ -106,7 +132,7 @@ ggml_tensor *attention(Graph &g, ggml_tensor *q, ggml_tensor *k, ggml_tensor *v,
 }
 }
 
-Clap2::Clap2(const char *path, bool packed_q8)
+Clap2::Clap2(const char *path, WeightPacking packing)
     : checkpoint(path), revision(checkpoint.metadata("clap2.source_revision", false)) {
     const auto config = nlohmann::json::parse(checkpoint.metadata("clap2.config"));
     const auto processor = nlohmann::json::parse(checkpoint.metadata("clap2.processor_config"));
@@ -151,7 +177,9 @@ Clap2::Clap2(const char *path, bool packed_q8)
         return {checkpoint.tensor(name + ".weight", {in, out}),
                 bias ? checkpoint.tensor(name + ".bias", {out}) : nullptr};
     };
-    if (packed_q8) checkpoint.initialize_q8(static_cast<size_t>(depth) * 4);
+    const bool packed_q8 = packing != WeightPacking::mapped;
+    const bool pack_projections = packing == WeightPacking::projections_q8;
+    if (packed_q8) checkpoint.initialize_q8(static_cast<size_t>(depth) * 4 + (pack_projections ? 2 : 0));
     const auto transformer_linear = [&](const std::string &name, int in, int out) {
         auto weights = linear(name, in, out);
         if (packed_q8) weights.weight = checkpoint.pack_q8(weights.weight);
@@ -159,6 +187,7 @@ Clap2::Clap2(const char *path, bool packed_q8)
     };
     const std::string base = "audio_model.";
     patch_embedding = linear(base + "embeddings.patch_embedding", patch * patch, width, false);
+    if (pack_projections) patch_embedding.weight = checkpoint.pack_q8(patch_embedding.weight);
     register_token = checkpoint.tensor(base + "embeddings.register_tokens", {width, 1, 1});
     patch_norm = checkpoint.tensor(base + "embeddings.layernorm.weight", {width});
     norm = checkpoint.tensor(base + "norm.weight", {width});
@@ -180,6 +209,7 @@ Clap2::Clap2(const char *path, bool packed_q8)
     pool_norm = checkpoint.tensor(base + "head.layernorm.weight", {width});
     pool_query = linear(base + "head.q_proj", width, width);
     pool_key_value = linear(base + "head.kv_proj", width, 2 * width);
+    if (pack_projections) pool_key_value.weight = checkpoint.pack_q8(pool_key_value.weight);
     pool_output = linear(base + "head.o_proj", width, width);
     pool_up = linear(base + "head.fc1", width, intermediate);
     pool_down = linear(base + "head.fc2", intermediate, width);
@@ -307,6 +337,7 @@ std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags, int 
     if (flash && (flags & AE_ARM_DOT_ATTENTION))
         g.arm_attention.emplace(width / heads, patches.rows + 1, std::min(heads, threads));
     auto *arm = g.arm_attention ? &*g.arm_attention : nullptr;
+    const bool fused_block = (flags & AE_FUSED_TRANSFORMER_BLOCK) && arm && arm->available();
     g.patch_input = ggml_new_tensor_2d(c, GGML_TYPE_F32, patches.columns, patches.rows);
     ggml_set_input(g.patch_input);
     auto *x = g.linear(g.patch_input, patch_embedding);
@@ -317,16 +348,17 @@ std::unique_ptr<Graph> Clap2::build(const Patches &patches, uint32_t flags, int 
         auto *qkv = g.linear(rms(g, x, layer.input_norm, epsilon), layer.qkv);
         auto *q = rotate(g, qkv, 0, width, heads, rope, fused);
         auto *k = rotate(g, qkv, width, width, heads, rope, fused);
-        auto *v = g.slice(qkv, 2 * width, width);
-        auto *y = g.linear(attention(g, q, k, v, heads, flash, arm), layer.attention_output);
-        x = ggml_add(c, x, ggml_mul(c, y, g.weight(layer.attention_scale)));
+        auto *v = fused_block ? ggml_view_2d(c, qkv, width, qkv->ne[1], qkv->nb[1], 2 * width * qkv->nb[0])
+                         : g.slice(qkv, 2 * width, width);
+        auto *y = g.linear(attention(g, q, k, v, heads, flash, arm, fused_block), layer.attention_output);
+        x = residual(g, x, y, layer.attention_scale, fused_block);
 
         auto *gu = g.linear(rms(g, x, layer.post_norm, epsilon), layer.gate_up);
         // The published Transformers GGUF stores the gate before the value.
         auto *activated = flags & AE_FUSED_SWIGLU ? ggml_swiglu(c, gu) :
             ggml_mul(c, ggml_silu(c, g.slice(gu, 0, intermediate)), g.slice(gu, intermediate, intermediate));
         y = g.linear(activated, layer.down);
-        x = ggml_add(c, x, ggml_mul(c, y, g.weight(layer.mlp_scale)));
+        x = residual(g, x, y, layer.mlp_scale, fused_block);
     }
 
     x = rms(g, x, norm, epsilon);

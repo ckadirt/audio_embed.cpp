@@ -10,6 +10,7 @@ namespace ae {
 class ArmAttention {
 public:
     ArmAttention(int dim, int tokens, int workers);
+    bool available() const { return !scratch.empty(); }
 
     ggml_tensor *append(ggml_context *ctx, ggml_tensor *query, ggml_tensor *key, ggml_tensor *value);
 

@@ -31,11 +31,13 @@ int number(const char *s, int minimum, int maximum) {
     return result;
 }
 
-bool packed_q8(const char *option) {
-    const std::string_view mode(option);
-    if (mode == "q8") return true;
-    if (mode == "auto") return ae_model_q8_available() != 0;
-    throw std::invalid_argument("weight format must be q8 or auto");
+ae::tools::WeightMode weight_mode(std::string_view mode) {
+    if (mode == "q8" || (mode == "auto" && ae_model_q8_available()))
+        return {ae_model_load_q8, "packed-q8"};
+    if (mode == "q8-projections" || (mode == "auto-projections" && ae_model_q8_available()))
+        return {ae_model_load_q8_projections, "packed-q8-projections"};
+    if (mode == "auto" || mode == "auto-projections") return {};
+    throw std::invalid_argument("weight format must be q8, auto, q8-projections or auto-projections");
 }
 
 double elapsed(Clock::time_point start) {
@@ -62,9 +64,10 @@ void print_vector(const std::vector<float> &values) {
 }
 
 void usage() {
-    std::cout << "Usage: aembed embed MODEL AUDIO [THREADS] [FLAGS] [q8|auto]\n"
-                 "       aembed bench MODEL AUDIO [REPEATS] [THREADS] [FLAGS] [q8|auto]\n"
-                 "       aembed index MODEL NUL_MANIFEST OUTPUT [WORKERS] [THREADS] [FLAGS] [q8|auto]\n";
+    std::cout << "Usage: aembed embed MODEL AUDIO [THREADS] [FLAGS] [WEIGHTS]\n"
+                 "       aembed bench MODEL AUDIO [REPEATS] [THREADS] [FLAGS] [WEIGHTS]\n"
+                 "       aembed index MODEL NUL_MANIFEST OUTPUT [WORKERS] [THREADS] [FLAGS] [WEIGHTS]\n"
+                 "WEIGHTS: q8, auto, q8-projections or auto-projections\n";
 }
 }
 
@@ -80,10 +83,10 @@ int main(int argc, char **argv) {
                 return 2;
             }
             return ae::tools::index_tracks(argv[2], argv[3], argv[4],
-                argc > 5 ? number(argv[5], 1, 4) : 2,
+                argc > 5 ? number(argv[5], 1, 8) : 2,
                 argc > 6 ? number(argv[6], 1, 16) : 2,
-                argc > 7 ? number(argv[7], 0, 255) : 0,
-                argc > 8 && packed_q8(argv[8]));
+                argc > 7 ? number(argv[7], 0, 511) : 0,
+                argc > 8 ? weight_mode(argv[8]) : ae::tools::WeightMode{});
         }
         if (argc < 4 || argc > 8) {
             usage();
@@ -98,12 +101,11 @@ int main(int argc, char **argv) {
         const int repeats = bench && argc > 4 ? number(argv[4], 1, 10000) : 1;
         const int thread_arg = bench ? 5 : 4;
         const int threads = argc > thread_arg ? number(argv[thread_arg], 0, 64) : 0;
-        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 255) : 0;
+        const uint32_t flags = argc > thread_arg + 1 ? number(argv[thread_arg + 1], 0, 511) : 0;
         const auto load_started = Clock::now();
         ae_model *loaded = nullptr;
-        const bool use_q8 = argc > thread_arg + 2 && packed_q8(argv[thread_arg + 2]);
-        const auto load = use_q8 ? ae_model_load_q8 : ae_model_load;
-        require(load(argv[2], &loaded));
+        const auto weights = argc > thread_arg + 2 ? weight_mode(argv[thread_arg + 2]) : ae::tools::WeightMode{};
+        require(weights.load(argv[2], &loaded));
         const Model model(loaded, ae_model_free);
         const auto load_seconds = elapsed(load_started);
         ae_context *created = nullptr;

@@ -65,19 +65,25 @@ ae_status invoke(ae_status failure, F &&action) {
         return error(failure, "unknown native error");
     }
 }
-ae_status load_model(const char *path, ae_model **out, bool packed_q8) {
+ae_status load_model(const char *path, ae_model **out, ae::WeightPacking packing) {
     if (out) *out = nullptr;
     if (!path || !*path || !out) return error(AE_INVALID_ARGUMENT, "model path and output are required");
-    return invoke(AE_MODEL_ERROR, [&] { *out = new ae_model{std::make_shared<ae::Clap2>(path, packed_q8)}; });
+    return invoke(AE_MODEL_ERROR, [&] { *out = new ae_model{std::make_shared<ae::Clap2>(path, packing)}; });
 }
 }
 
 extern "C" {
 const char *ae_last_error(void) { return last_error; }
 
-ae_status ae_model_load(const char *path, ae_model **out) { return load_model(path, out, false); }
+ae_status ae_model_load(const char *path, ae_model **out) { return load_model(path, out, ae::WeightPacking::mapped); }
 
-ae_status ae_model_load_q8(const char *path, ae_model **out) { return load_model(path, out, true); }
+ae_status ae_model_load_q8(const char *path, ae_model **out) {
+    return load_model(path, out, ae::WeightPacking::transformer_q8);
+}
+
+ae_status ae_model_load_q8_projections(const char *path, ae_model **out) {
+    return load_model(path, out, ae::WeightPacking::projections_q8);
+}
 
 int ae_model_q8_available(void) {
     try { return ae::Clap2::q8_available(); }
@@ -95,7 +101,8 @@ ae_status ae_context_create(const ae_model *model, int32_t threads, ae_context *
 ae_status ae_context_create_with_flags(const ae_model *model, int32_t threads, uint32_t flags, ae_context **out) {
     if (out) *out = nullptr;
     constexpr uint32_t options = AE_REFERENCE_FRONTEND | AE_FLASH_ATTENTION | AE_FP16_MATMUL |
-                                 AE_FUSED_ROPE | AE_SIMD_FFT | AE_FUSED_SWIGLU | AE_ARM_DOT_ATTENTION;
+                                 AE_FUSED_ROPE | AE_SIMD_FFT | AE_FUSED_SWIGLU | AE_ARM_DOT_ATTENTION |
+                                 AE_FUSED_TRANSFORMER_BLOCK;
     if (!model || !out || threads < 0 || threads > 64 || (flags & ~options))
         return error(AE_INVALID_ARGUMENT, "invalid context model, output, thread count or flags");
     return invoke(AE_RUNTIME_ERROR, [&] { *out = new ae_context(model->model, threads, flags); });

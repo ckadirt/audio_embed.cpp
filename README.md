@@ -74,6 +74,11 @@ values, with a fused 16-bit softmax. On Android and Linux Arm64 it checks for
 dot-product support at runtime. Other CPUs, short clips, and the CLAP2
 pooling layer use ggml attention.
 
+Flag `256` lets the Arm attention path read K/V directly in float32 and
+fuses the transformer block's scaled residual updates. Combine it with
+`246` as `502`. On CPUs without the Arm attention kernel, the original
+graph path handles this flag combination.
+
 [Golden metadata](tests/golden.json) pins the checkpoint, stock native revision,
 and OpenCLIP reference. The fixtures are generated tones. To regenerate the
 vectors, run `tests/make_goldens.py` in Python with OpenCLIP 4.2.2 and supply
@@ -137,6 +142,16 @@ same F16 or F32 GGUF. The C API exposes `ae_model_load_q8` and
 
 ```sh
 LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-auto 4 1 118 auto
+```
+
+Use `q8-projections` with `ae_model_load_q8_projections` to also pack the
+patch embedding and the pooling key/value projection. `auto-projections`
+uses the same kernel availability check as `auto`. The index records the
+effective weight format when resuming. The CLI accepts up to eight indexing
+workers. Each worker allocates its own reusable graph and scratch space.
+
+```sh
+LD_LIBRARY_PATH=lib bin/aembed index clap2-xxs.gguf tracks.nul index-fast 7 1 502 auto-projections
 ```
 
 Use flags `50` for the SIMD frontend with float32 matmuls on a baseline

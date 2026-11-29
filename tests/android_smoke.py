@@ -39,19 +39,23 @@ def main():
             print(shell("./ae_api_test", "model.gguf"), end="")
             print(shell("./ae_tower_test", "model.gguf", "golden.json"), end="")
             results = []
-            for flags in ("0", "22", "150"):
+            for flags in ("0", "22", "150", "406"):
                 vectors = [json.loads(shell("./aembed", "embed", "model.gguf", clip.name, "2", flags))
                            for clip in clips]
                 assert all(len(vector) == 224 and math.isclose(dot(vector, vector), 1, abs_tol=1e-5)
                            for vector in vectors)
                 results.append(vectors)
-            reference, flash, arm = results
+            reference, flash, *arm_modes = results
             check_vectors(cases, reference, flash)
-            for case, expected, actual in zip(cases, flash, arm, strict=True):
-                assert dot(expected, actual) >= .995, case["name"]
-                if case["seconds"] < .15:
-                    assert expected == actual, case["name"]
-            print(f"Arm attention minimum cosine {min(dot(a, b) for a, b in zip(flash, arm, strict=True)):.6f}")
+            for flag, arm in zip((150, 406), arm_modes, strict=True):
+                cosines = []
+                for case, expected, actual in zip(cases, flash, arm, strict=True):
+                    cosine = dot(expected, actual)
+                    assert cosine >= .995, (flag, case["name"], cosine)
+                    if case["seconds"] < .15:
+                        assert expected == actual, (flag, case["name"])
+                    cosines.append(cosine)
+                print(f"Flags {flag} minimum cosine {min(cosines):.6f}")
     finally:
         subprocess.run(["adb", "shell", f"rm -r -- {remote_path}"], check=True)
 

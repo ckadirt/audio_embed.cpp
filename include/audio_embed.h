@@ -32,6 +32,8 @@ AE_API ae_status ae_model_load(const char *path, ae_model **out);
 AE_API ae_status ae_model_load_q8(const char *path, ae_model **out);
 /* Nonzero when the build has KleidiAI and the current CPU supports packed Q8. */
 AE_API int ae_model_q8_available(void);
+/* Pack the transformer, patch embedding, and pooling key/value projection. */
+AE_API ae_status ae_model_load_q8_projections(const char *path, ae_model **out);
 AE_API void ae_model_free(ae_model *model);
 AE_API size_t ae_model_dimension(const ae_model *model);
 /* Borrowed until the model handle is freed. Empty if the checkpoint omits it. */
@@ -44,7 +46,8 @@ typedef enum ae_context_flag {
     AE_FUSED_ROPE = 16, /* Fused axial rotation on the CPU backend. */
     AE_SIMD_FFT = 32,   /* Single-precision SIMD real FFT for log-mel features. */
     AE_FUSED_SWIGLU = 64,
-    AE_ARM_DOT_ATTENTION = 128 /* Approximate self-attention with AE_FLASH_ATTENTION. */
+    AE_ARM_DOT_ATTENTION = 128, /* Approximate self-attention with AE_FLASH_ATTENTION. */
+    AE_FUSED_TRANSFORMER_BLOCK = 256 /* Direct K/V and scaled residual fusion with Arm attention. */
 } ae_context_flag;
 
 typedef struct ae_timing {

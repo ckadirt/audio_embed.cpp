@@ -9,11 +9,13 @@
 #include <span>
 
 namespace ae {
+enum class WeightPacking { mapped, transformer_q8, projections_q8 };
+
 class Clap2 {
     Checkpoint checkpoint;
 
 public:
-    explicit Clap2(const char *path, bool packed_q8 = false);
+    explicit Clap2(const char *path, WeightPacking packing = WeightPacking::mapped);
     static bool q8_available() { return Checkpoint::q8_available(); }
     static constexpr unsigned sample_rate = 32000;
     size_t dimension() const { return shape.projection; }

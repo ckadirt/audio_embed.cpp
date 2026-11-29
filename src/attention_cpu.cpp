@@ -205,15 +205,20 @@ void ArmAttention::compute(ggml_tensor *dst, int thread, int threads, void *user
 
         // Pack each head's keys and values once for all query tiles.
         for (int i = 0; i < n; ++i) {
-            ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t *>(row(*k, head, i)), decoded, dim);
-            scratch.key_scales[i] = quantize(decoded, key_row, dim, padded_dim);
+            const auto float_row = [&](const ggml_tensor &tensor) {
+                const auto *src = row(tensor, head, i);
+                if (tensor.type == GGML_TYPE_F32) return reinterpret_cast<const float *>(src);
+                ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t *>(src), decoded, dim);
+                return static_cast<const float *>(decoded);
+            };
+            scratch.key_scales[i] = quantize(float_row(*k), key_row, dim, padded_dim);
             auto *group = scratch.packed_key.data() + (i / 4) * 4 * padded_dim;
             for (int d = 0; d < padded_dim; d += 4)
                 std::copy_n(key_row + d, 4, group + d * 4 + (i % 4) * 4);
 
-            ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t *>(row(*v, head, i)), decoded, dim);
+            const auto *value = float_row(*v);
             for (int d = 0; d < dim; d += columns)
-                std::copy_n(decoded + d, std::min(columns, dim - d),
+                std::copy_n(value + d, std::min(columns, dim - d),
                             scratch.value.data() + d * tokens + i * columns);
         }
 
